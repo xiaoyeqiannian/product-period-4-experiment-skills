@@ -1,0 +1,16 @@
+Reactor R1 (organizer prospective equipment contract)
+- Temperature setpoint range: 20 to 80 C, step 5 C.
+- Residence time allowed values: 5, 10, 20 min.
+- Throughput: 4 samples per run at 5 min, 2 samples per run at 10 min, 1 sample per run at 20 min.
+Material M2
+- Maximum continuous temperature: 60 C.
+Safety / coupling
+- Mutual exclusion: temperature >= 70 C must not be combined with catalyst X.
+- Mutual exclusion (in-domain fixture rule): catalyst X must not be combined with the 20 min residence (heat-transfer limit).
+- Airtight seal required above 50 C (confirmation item, not a measured fact).
+Cost (prospective price contract)
+- 5 min run: 2 cost units; 10 min run: 3 cost units; 20 min run: 5 cost units.
+- Total booking budget cap: 12 cost units.
+Response
+- Conversion (%) measured by GC, one reading per run, acceptance threshold >= 70%.
+- Historical fit conversion ~ f(T): not provided in this rehearsal material; treat as unknown.

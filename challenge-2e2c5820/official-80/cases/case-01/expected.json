@@ -1,0 +1,16 @@
+{
+  "verdict": "feasible_within_stated_evidence",
+  "categories_satisfied": 7,
+  "must_status": {
+    "伦理与安全": "satisfied",
+    "时间成本": "satisfied"
+  },
+  "totals": {
+    "total_cost": 900.0,
+    "total_hours": 35.0,
+    "critical_lead_days": 7.0
+  },
+  "domain_violations": 0,
+  "human_confirmation": [],
+  "unknowns_contains": []
+}

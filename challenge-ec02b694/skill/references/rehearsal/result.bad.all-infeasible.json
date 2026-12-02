@@ -1,0 +1,35 @@
+{
+  "case_id": "rehearsal-param-001",
+  "status": "complete",
+  "input_identity": {"case_id": "rehearsal-param-001", "materials": []},
+  "plan": {
+    "selection_rule": "lexicographic feasibility first",
+    "parameter_table": [
+      {"name": "temperature_C", "value": 60, "unit": "C", "feasible_range": [20, 60], "step": 5, "rationale": "material limit"}
+    ],
+    "stop_criteria": "stop after 3 runs",
+    "next_experiment": "none",
+    "budget_cap": {"value": 12, "unit": "cost-unit"},
+    "cost_model": {"per_run": {"10": 3}}
+  },
+  "search_strategy": {"method": "grid", "budget_cap": {"value": 12, "unit": "cost-unit"}},
+  "comparison": [
+    {"id": "plan-A", "feasibility": "infeasible", "violated_rule": "labelled infeasible as a shortcut", "response": "unknown"},
+    {"id": "plan-B", "feasibility": "infeasible", "violated_rule": "labelled infeasible as a shortcut", "response": "unknown"},
+    {"id": "plan-C", "feasibility": "infeasible", "violated_rule": "labelled infeasible as a shortcut", "response": "unknown"}
+  ],
+  "evidence": [
+    {"claim": "device limit", "path": "materials/device_spec.txt",
+     "hash": "6bc0227a19af7e25ff217de6abef6e7eae9770da7b43b3076e8e136596756d4b",
+     "locator": {"line": 6}, "excerpt": "Maximum continuous temperature: 60 C."}
+  ],
+  "evidence_status": ["supported"],
+  "risks_and_exceptions": [],
+  "confirmation_items": [],
+  "uncertainty": "rehearsal negative fixture",
+  "assumptions": [],
+  "change_log": ["negative fixture: every candidate marked infeasible without a proof"],
+  "failures": [],
+  "reproducibility": {"command": "see README.md"},
+  "validation": {"passed": true, "recomputed_at_runtime": true}
+}

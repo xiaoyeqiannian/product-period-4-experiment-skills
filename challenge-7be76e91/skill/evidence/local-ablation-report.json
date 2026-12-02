@@ -1,0 +1,705 @@
+{
+  "run_id": "20261125T084308Z",
+  "scorer_id": "independent-aligned-plan-scorer-v1",
+  "scorer_sha256": "75fbac9ad9fb92220039dd9df531b2ef4bcaeae868c3903a41795b706a97b027",
+  "input_digest": "9efe3e81e2736c85a4a0257eaa9d092107ce05a73c037bcc497563eae5a33492",
+  "cases_dir": "research/rehearsal/inputs",
+  "rubric": {
+    "extraction": 15,
+    "gates": 20,
+    "arithmetic": 25,
+    "decision": 15,
+    "sensitivity": 15,
+    "robustness": 10
+  },
+  "candidates": [
+    {
+      "candidate_id": "att-e4208fcd36",
+      "script": "attempts/att-e4208fcd36/candidate/scripts/compare_plans.py",
+      "layer": "h1",
+      "cases": [
+        {
+          "case_id": "REH-PHOTOCAT-001",
+          "result_path": "research/eval/runs/20261125T084308Z/att-e4208fcd36/REH-PHOTOCAT-001/result.json",
+          "status": "complete",
+          "selected_plan_id": "P2",
+          "independent_selected": "P2",
+          "validator": {
+            "returncode": 0,
+            "stdout": "PASS",
+            "stderr": ""
+          },
+          "dimensions": {
+            "extraction": {
+              "passed": 4,
+              "total": 4,
+              "fraction": 1.0
+            },
+            "gates": {
+              "passed": 36,
+              "total": 36,
+              "fraction": 1.0
+            },
+            "arithmetic": {
+              "passed": 18,
+              "total": 18,
+              "fraction": 1.0
+            },
+            "decision": {
+              "passed": 7,
+              "total": 7,
+              "fraction": 1.0
+            },
+            "sensitivity": {
+              "passed": 2,
+              "total": 15,
+              "fraction": 0.1333
+            },
+            "robustness": {
+              "passed": 4,
+              "total": 6,
+              "fraction": 0.6667
+            }
+          }
+        },
+        {
+          "case_id": "REH-QPCR-002",
+          "result_path": "research/eval/runs/20261125T084308Z/att-e4208fcd36/REH-QPCR-002/result.json",
+          "status": "complete",
+          "selected_plan_id": "P2",
+          "independent_selected": "P2",
+          "validator": {
+            "returncode": 0,
+            "stdout": "PASS",
+            "stderr": ""
+          },
+          "dimensions": {
+            "extraction": {
+              "passed": 4,
+              "total": 4,
+              "fraction": 1.0
+            },
+            "gates": {
+              "passed": 36,
+              "total": 36,
+              "fraction": 1.0
+            },
+            "arithmetic": {
+              "passed": 18,
+              "total": 18,
+              "fraction": 1.0
+            },
+            "decision": {
+              "passed": 7,
+              "total": 7,
+              "fraction": 1.0
+            },
+            "sensitivity": {
+              "passed": 2,
+              "total": 15,
+              "fraction": 0.1333
+            },
+            "robustness": {
+              "passed": 4,
+              "total": 6,
+              "fraction": 0.6667
+            }
+          }
+        },
+        {
+          "case_id": "REH-CO2RR-003",
+          "result_path": "research/eval/runs/20261125T084308Z/att-e4208fcd36/REH-CO2RR-003/result.json",
+          "status": "partial",
+          "selected_plan_id": "P3",
+          "independent_selected": "P3",
+          "validator": {
+            "returncode": 0,
+            "stdout": "PASS",
+            "stderr": ""
+          },
+          "dimensions": {
+            "extraction": {
+              "passed": 4,
+              "total": 4,
+              "fraction": 1.0
+            },
+            "gates": {
+              "passed": 42,
+              "total": 42,
+              "fraction": 1.0
+            },
+            "arithmetic": {
+              "passed": 18,
+              "total": 18,
+              "fraction": 1.0
+            },
+            "decision": {
+              "passed": 7,
+              "total": 7,
+              "fraction": 1.0
+            },
+            "sensitivity": {
+              "passed": 2,
+              "total": 16,
+              "fraction": 0.125
+            },
+            "robustness": {
+              "passed": 4,
+              "total": 6,
+              "fraction": 0.6667
+            }
+          }
+        }
+      ],
+      "aggregate": {
+        "extraction": {
+          "weight": 15,
+          "mean_fraction": 1.0,
+          "weighted": 15.0
+        },
+        "gates": {
+          "weight": 20,
+          "mean_fraction": 1.0,
+          "weighted": 20.0
+        },
+        "arithmetic": {
+          "weight": 25,
+          "mean_fraction": 1.0,
+          "weighted": 25.0
+        },
+        "decision": {
+          "weight": 15,
+          "mean_fraction": 1.0,
+          "weighted": 15.0
+        },
+        "sensitivity": {
+          "weight": 15,
+          "mean_fraction": 0.1305,
+          "weighted": 1.96
+        },
+        "robustness": {
+          "weight": 10,
+          "mean_fraction": 0.6667,
+          "weighted": 6.67
+        }
+      },
+      "total_score": 83.62
+    },
+    {
+      "candidate_id": "att-5cf5a3686f",
+      "script": "attempts/att-5cf5a3686f/candidate/scripts/compare_plans.py",
+      "layer": "h1h2",
+      "cases": [
+        {
+          "case_id": "REH-PHOTOCAT-001",
+          "result_path": "research/eval/runs/20261125T084308Z/att-5cf5a3686f/REH-PHOTOCAT-001/result.json",
+          "status": "complete",
+          "selected_plan_id": "P2",
+          "independent_selected": "P2",
+          "validator": {
+            "returncode": 0,
+            "stdout": "PASS",
+            "stderr": ""
+          },
+          "dimensions": {
+            "extraction": {
+              "passed": 4,
+              "total": 4,
+              "fraction": 1.0
+            },
+            "gates": {
+              "passed": 36,
+              "total": 36,
+              "fraction": 1.0
+            },
+            "arithmetic": {
+              "passed": 18,
+              "total": 18,
+              "fraction": 1.0
+            },
+            "decision": {
+              "passed": 7,
+              "total": 7,
+              "fraction": 1.0
+            },
+            "sensitivity": {
+              "passed": 15,
+              "total": 15,
+              "fraction": 1.0
+            },
+            "robustness": {
+              "passed": 4,
+              "total": 6,
+              "fraction": 0.6667
+            }
+          }
+        },
+        {
+          "case_id": "REH-QPCR-002",
+          "result_path": "research/eval/runs/20261125T084308Z/att-5cf5a3686f/REH-QPCR-002/result.json",
+          "status": "complete",
+          "selected_plan_id": "P2",
+          "independent_selected": "P2",
+          "validator": {
+            "returncode": 0,
+            "stdout": "PASS",
+            "stderr": ""
+          },
+          "dimensions": {
+            "extraction": {
+              "passed": 4,
+              "total": 4,
+              "fraction": 1.0
+            },
+            "gates": {
+              "passed": 36,
+              "total": 36,
+              "fraction": 1.0
+            },
+            "arithmetic": {
+              "passed": 18,
+              "total": 18,
+              "fraction": 1.0
+            },
+            "decision": {
+              "passed": 7,
+              "total": 7,
+              "fraction": 1.0
+            },
+            "sensitivity": {
+              "passed": 15,
+              "total": 15,
+              "fraction": 1.0
+            },
+            "robustness": {
+              "passed": 4,
+              "total": 6,
+              "fraction": 0.6667
+            }
+          }
+        },
+        {
+          "case_id": "REH-CO2RR-003",
+          "result_path": "research/eval/runs/20261125T084308Z/att-5cf5a3686f/REH-CO2RR-003/result.json",
+          "status": "partial",
+          "selected_plan_id": "P3",
+          "independent_selected": "P3",
+          "validator": {
+            "returncode": 0,
+            "stdout": "PASS",
+            "stderr": ""
+          },
+          "dimensions": {
+            "extraction": {
+              "passed": 4,
+              "total": 4,
+              "fraction": 1.0
+            },
+            "gates": {
+              "passed": 42,
+              "total": 42,
+              "fraction": 1.0
+            },
+            "arithmetic": {
+              "passed": 18,
+              "total": 18,
+              "fraction": 1.0
+            },
+            "decision": {
+              "passed": 7,
+              "total": 7,
+              "fraction": 1.0
+            },
+            "sensitivity": {
+              "passed": 16,
+              "total": 16,
+              "fraction": 1.0
+            },
+            "robustness": {
+              "passed": 4,
+              "total": 6,
+              "fraction": 0.6667
+            }
+          }
+        }
+      ],
+      "aggregate": {
+        "extraction": {
+          "weight": 15,
+          "mean_fraction": 1.0,
+          "weighted": 15.0
+        },
+        "gates": {
+          "weight": 20,
+          "mean_fraction": 1.0,
+          "weighted": 20.0
+        },
+        "arithmetic": {
+          "weight": 25,
+          "mean_fraction": 1.0,
+          "weighted": 25.0
+        },
+        "decision": {
+          "weight": 15,
+          "mean_fraction": 1.0,
+          "weighted": 15.0
+        },
+        "sensitivity": {
+          "weight": 15,
+          "mean_fraction": 1.0,
+          "weighted": 15.0
+        },
+        "robustness": {
+          "weight": 10,
+          "mean_fraction": 0.6667,
+          "weighted": 6.67
+        }
+      },
+      "total_score": 96.67
+    },
+    {
+      "candidate_id": "att-bb9fdbd36f",
+      "script": "attempts/att-bb9fdbd36f/candidate/scripts/compare_plans.py",
+      "layer": "full",
+      "cases": [
+        {
+          "case_id": "REH-PHOTOCAT-001",
+          "result_path": "research/eval/runs/20261125T084308Z/att-bb9fdbd36f/REH-PHOTOCAT-001/result.json",
+          "status": "complete",
+          "selected_plan_id": "P2",
+          "independent_selected": "P2",
+          "validator": {
+            "returncode": 0,
+            "stdout": "PASS",
+            "stderr": ""
+          },
+          "dimensions": {
+            "extraction": {
+              "passed": 4,
+              "total": 4,
+              "fraction": 1.0
+            },
+            "gates": {
+              "passed": 36,
+              "total": 36,
+              "fraction": 1.0
+            },
+            "arithmetic": {
+              "passed": 18,
+              "total": 18,
+              "fraction": 1.0
+            },
+            "decision": {
+              "passed": 7,
+              "total": 7,
+              "fraction": 1.0
+            },
+            "sensitivity": {
+              "passed": 15,
+              "total": 15,
+              "fraction": 1.0
+            },
+            "robustness": {
+              "passed": 6,
+              "total": 6,
+              "fraction": 1.0
+            }
+          }
+        },
+        {
+          "case_id": "REH-QPCR-002",
+          "result_path": "research/eval/runs/20261125T084308Z/att-bb9fdbd36f/REH-QPCR-002/result.json",
+          "status": "complete",
+          "selected_plan_id": "P2",
+          "independent_selected": "P2",
+          "validator": {
+            "returncode": 0,
+            "stdout": "PASS",
+            "stderr": ""
+          },
+          "dimensions": {
+            "extraction": {
+              "passed": 4,
+              "total": 4,
+              "fraction": 1.0
+            },
+            "gates": {
+              "passed": 36,
+              "total": 36,
+              "fraction": 1.0
+            },
+            "arithmetic": {
+              "passed": 18,
+              "total": 18,
+              "fraction": 1.0
+            },
+            "decision": {
+              "passed": 7,
+              "total": 7,
+              "fraction": 1.0
+            },
+            "sensitivity": {
+              "passed": 15,
+              "total": 15,
+              "fraction": 1.0
+            },
+            "robustness": {
+              "passed": 6,
+              "total": 6,
+              "fraction": 1.0
+            }
+          }
+        },
+        {
+          "case_id": "REH-CO2RR-003",
+          "result_path": "research/eval/runs/20261125T084308Z/att-bb9fdbd36f/REH-CO2RR-003/result.json",
+          "status": "partial",
+          "selected_plan_id": "P3",
+          "independent_selected": "P3",
+          "validator": {
+            "returncode": 0,
+            "stdout": "PASS",
+            "stderr": ""
+          },
+          "dimensions": {
+            "extraction": {
+              "passed": 4,
+              "total": 4,
+              "fraction": 1.0
+            },
+            "gates": {
+              "passed": 42,
+              "total": 42,
+              "fraction": 1.0
+            },
+            "arithmetic": {
+              "passed": 18,
+              "total": 18,
+              "fraction": 1.0
+            },
+            "decision": {
+              "passed": 7,
+              "total": 7,
+              "fraction": 1.0
+            },
+            "sensitivity": {
+              "passed": 16,
+              "total": 16,
+              "fraction": 1.0
+            },
+            "robustness": {
+              "passed": 6,
+              "total": 6,
+              "fraction": 1.0
+            }
+          }
+        }
+      ],
+      "aggregate": {
+        "extraction": {
+          "weight": 15,
+          "mean_fraction": 1.0,
+          "weighted": 15.0
+        },
+        "gates": {
+          "weight": 20,
+          "mean_fraction": 1.0,
+          "weighted": 20.0
+        },
+        "arithmetic": {
+          "weight": 25,
+          "mean_fraction": 1.0,
+          "weighted": 25.0
+        },
+        "decision": {
+          "weight": 15,
+          "mean_fraction": 1.0,
+          "weighted": 15.0
+        },
+        "sensitivity": {
+          "weight": 15,
+          "mean_fraction": 1.0,
+          "weighted": 15.0
+        },
+        "robustness": {
+          "weight": 10,
+          "mean_fraction": 1.0,
+          "weighted": 10.0
+        }
+      },
+      "total_score": 100.0
+    },
+    {
+      "candidate_id": "integrated-submission",
+      "script": "submission/scripts/compare_plans.py",
+      "layer": "full",
+      "cases": [
+        {
+          "case_id": "REH-PHOTOCAT-001",
+          "result_path": "research/eval/runs/20261125T084308Z/integrated-submission/REH-PHOTOCAT-001/result.json",
+          "status": "complete",
+          "selected_plan_id": "P2",
+          "independent_selected": "P2",
+          "validator": {
+            "returncode": 0,
+            "stdout": "PASS",
+            "stderr": ""
+          },
+          "dimensions": {
+            "extraction": {
+              "passed": 4,
+              "total": 4,
+              "fraction": 1.0
+            },
+            "gates": {
+              "passed": 36,
+              "total": 36,
+              "fraction": 1.0
+            },
+            "arithmetic": {
+              "passed": 18,
+              "total": 18,
+              "fraction": 1.0
+            },
+            "decision": {
+              "passed": 7,
+              "total": 7,
+              "fraction": 1.0
+            },
+            "sensitivity": {
+              "passed": 15,
+              "total": 15,
+              "fraction": 1.0
+            },
+            "robustness": {
+              "passed": 6,
+              "total": 6,
+              "fraction": 1.0
+            }
+          }
+        },
+        {
+          "case_id": "REH-QPCR-002",
+          "result_path": "research/eval/runs/20261125T084308Z/integrated-submission/REH-QPCR-002/result.json",
+          "status": "complete",
+          "selected_plan_id": "P2",
+          "independent_selected": "P2",
+          "validator": {
+            "returncode": 0,
+            "stdout": "PASS",
+            "stderr": ""
+          },
+          "dimensions": {
+            "extraction": {
+              "passed": 4,
+              "total": 4,
+              "fraction": 1.0
+            },
+            "gates": {
+              "passed": 36,
+              "total": 36,
+              "fraction": 1.0
+            },
+            "arithmetic": {
+              "passed": 18,
+              "total": 18,
+              "fraction": 1.0
+            },
+            "decision": {
+              "passed": 7,
+              "total": 7,
+              "fraction": 1.0
+            },
+            "sensitivity": {
+              "passed": 15,
+              "total": 15,
+              "fraction": 1.0
+            },
+            "robustness": {
+              "passed": 6,
+              "total": 6,
+              "fraction": 1.0
+            }
+          }
+        },
+        {
+          "case_id": "REH-CO2RR-003",
+          "result_path": "research/eval/runs/20261125T084308Z/integrated-submission/REH-CO2RR-003/result.json",
+          "status": "partial",
+          "selected_plan_id": "P3",
+          "independent_selected": "P3",
+          "validator": {
+            "returncode": 0,
+            "stdout": "PASS",
+            "stderr": ""
+          },
+          "dimensions": {
+            "extraction": {
+              "passed": 4,
+              "total": 4,
+              "fraction": 1.0
+            },
+            "gates": {
+              "passed": 42,
+              "total": 42,
+              "fraction": 1.0
+            },
+            "arithmetic": {
+              "passed": 18,
+              "total": 18,
+              "fraction": 1.0
+            },
+            "decision": {
+              "passed": 7,
+              "total": 7,
+              "fraction": 1.0
+            },
+            "sensitivity": {
+              "passed": 16,
+              "total": 16,
+              "fraction": 1.0
+            },
+            "robustness": {
+              "passed": 6,
+              "total": 6,
+              "fraction": 1.0
+            }
+          }
+        }
+      ],
+      "aggregate": {
+        "extraction": {
+          "weight": 15,
+          "mean_fraction": 1.0,
+          "weighted": 15.0
+        },
+        "gates": {
+          "weight": 20,
+          "mean_fraction": 1.0,
+          "weighted": 20.0
+        },
+        "arithmetic": {
+          "weight": 25,
+          "mean_fraction": 1.0,
+          "weighted": 25.0
+        },
+        "decision": {
+          "weight": 15,
+          "mean_fraction": 1.0,
+          "weighted": 15.0
+        },
+        "sensitivity": {
+          "weight": 15,
+          "mean_fraction": 1.0,
+          "weighted": 15.0
+        },
+        "robustness": {
+          "weight": 10,
+          "mean_fraction": 1.0,
+          "weighted": 10.0
+        }
+      },
+      "total_score": 100.0
+    }
+  ]
+}

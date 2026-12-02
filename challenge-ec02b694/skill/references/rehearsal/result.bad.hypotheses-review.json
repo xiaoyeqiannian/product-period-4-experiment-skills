@@ -1,0 +1,236 @@
+{
+  "case_id": "rehearsal-param-001",
+  "status": "complete",
+  "input_identity": {
+    "case_id": "rehearsal-param-001",
+    "materials": [
+      {
+        "path": "materials/device_spec.txt",
+        "type": "text",
+        "bytes": 822,
+        "sha256": "6bc0227a19af7e25ff217de6abef6e7eae9770da7b43b3076e8e136596756d4b"
+      }
+    ]
+  },
+  "plan": {
+    "research_question": "Which bounded (temperature, residence time, catalyst) plan meets the material limit and the mutual-exclusion rule within the 12 cost-unit booking cap?",
+    "hypothesis": "A run at 60 C and 10 min stays inside the M2 material limit and the device range while leaving budget for replication.",
+    "variables": {
+      "independent": [
+        "temperature_C",
+        "residence_min",
+        "catalyst"
+      ],
+      "dependent": [
+        "conversion_pct"
+      ],
+      "control": [
+        "reactor R1",
+        "material M2 batch",
+        "GC calibration"
+      ]
+    },
+    "selection_rule": "lexicographic: (1) feasible under all bounds/exclusions, (2) lowest cost per run, (3) highest plausible conversion if still tied",
+    "parameter_table": [
+      {
+        "name": "temperature_C",
+        "value": 60,
+        "unit": "C",
+        "feasible_range": [
+          20,
+          60
+        ],
+        "step": 5,
+        "rationale": "device allows 20-80 C; material M2 caps continuous use at 60 C"
+      },
+      {
+        "name": "residence_min",
+        "value": 10,
+        "unit": "min",
+        "feasible_range": [
+          5,
+          20
+        ],
+        "step": 5,
+        "rationale": "allowed values are 5, 10, 20; 10 min balances samples and cost"
+      },
+      {
+        "name": "catalyst",
+        "value": "none",
+        "unit": "n/a",
+        "feasible_range": [
+          "none",
+          "X"
+        ],
+        "step": "n/a",
+        "rationale": "catalyst X is excluded whenever temperature >= 70 C"
+      }
+    ],
+    "procedure": [
+      "Set reactor R1 to 60 C and residence time to 10 min with no catalyst X.",
+      "Run the baseline and the 60 C condition in triplicate (3 runs x 3 cost units = 9 cost units).",
+      "Measure conversion by GC on every run."
+    ],
+    "resources": [
+      "reactor R1",
+      "material M2",
+      "GC"
+    ],
+    "schedule": "one session, 3 runs",
+    "cost_model": {
+      "unit": "cost-unit",
+      "per_run": {
+        "5": 2,
+        "10": 3,
+        "20": 5
+      },
+      "planned": 9
+    },
+    "budget_cap": {
+      "value": 12,
+      "unit": "cost-unit",
+      "source": "booking budget cap in materials/device_spec.txt"
+    },
+    "acceptable_response_degradation": "if budget binds before the optimum is reached, accept up to a 5 percentage-point drop from the best predicted conversion rather than exceed 12 cost units",
+    "response_metrics": [
+      {
+        "name": "conversion_pct",
+        "unit": "%",
+        "method": "GC, one reading per run",
+        "acceptance_threshold": ">= 70",
+        "response_model": "unknown",
+        "uncertainty": "no historical fit is supplied in this rehearsal material, so conversion is a planned measurement, not a prediction"
+      }
+    ],
+    "acceptance_threshold": "conversion_pct >= 70 at n=3 with all runs inside the feasible domain",
+    "stop_criteria": "stop after 3 runs or when the cumulative cost reaches the 12 cost-unit cap, whichever comes first",
+    "next_experiment": "if conversion < 70% at n=3, run 60 C and 20 min (5 cost units) as the single next sequential point"
+  },
+  "search_strategy": {
+    "method": "staged screening over the finite allowed-value grid",
+    "initial_points": [
+      "60 C / 10 min / no catalyst"
+    ],
+    "per_round_points": 3,
+    "adaptation_rule": "if the first condition is below threshold, move residence time to 20 min; never test a point that violates a bound or exclusion",
+    "stopping_rule": "stop at the first condition meeting the threshold or when the budget cap is reached",
+    "budget_cap": {
+      "value": 12,
+      "unit": "cost-unit"
+    }
+  },
+  "comparison": [
+    {
+      "id": "plan-A",
+      "feasibility": "feasible",
+      "violated_rule": null,
+      "response": "unknown",
+      "response_model": "unknown",
+      "samples": 3,
+      "duration_min": 30,
+      "cost": 9,
+      "note": "60 C <= 60 C material limit; 10 min is allowed; no catalyst X"
+    },
+    {
+      "id": "plan-B",
+      "feasibility": "infeasible",
+      "violated_rule": "temperature 90 C exceeds both the device range 20-80 C and the M2 material limit 60 C",
+      "response": "unknown",
+      "response_model": "unknown",
+      "samples": 0,
+      "duration_min": 0,
+      "cost": 0
+    },
+    {
+      "id": "plan-C",
+      "feasibility": "infeasible",
+      "violated_rule": "temperature 75 C (>= 70 C) combined with catalyst X violates the mutual-exclusion rule",
+      "response": "unknown",
+      "response_model": "unknown",
+      "samples": 0,
+      "duration_min": 0,
+      "cost": 0
+    }
+  ],
+  "evidence": [
+    {
+      "claim": "device temperature range and material M2 limit",
+      "path": "materials/device_spec.txt",
+      "hash": "6bc0227a19af7e25ff217de6abef6e7eae9770da7b43b3076e8e136596756d4b",
+      "locator": {
+        "line": 6
+      },
+      "excerpt": "Maximum continuous temperature: 60 C.",
+      "evidence_status": "supported"
+    },
+    {
+      "claim": "mutual exclusion between >= 70 C and catalyst X",
+      "path": "materials/device_spec.txt",
+      "hash": "6bc0227a19af7e25ff217de6abef6e7eae9770da7b43b3076e8e136596756d4b",
+      "locator": {
+        "line": 8
+      },
+      "excerpt": "Mutual exclusion: temperature >= 70 C must not be combined with catalyst X.",
+      "evidence_status": "supported"
+    }
+  ],
+  "evidence_status": [
+    "supported",
+    "supported"
+  ],
+  "risks_and_exceptions": [
+    {
+      "kind": "constraint_conflict",
+      "detail": "plan-B/plan-C are eliminated by named rules; no relaxation is proposed because plan-A is feasible",
+      "action": "select plan-A"
+    },
+    {
+      "kind": "insufficient_permission",
+      "detail": "airtight-seal sign-off above 50 C is not held by the agent",
+      "action": "route to confirmation_items"
+    }
+  ],
+  "confirmation_items": [
+    {
+      "item": "airtight seal required above 50 C",
+      "type": "safety/equipment sign-off",
+      "status": "unconfirmed",
+      "source": "materials/device_spec.txt line 10"
+    }
+  ],
+  "uncertainty": "conversion_pct is unmeasured; the historical fit is absent from the rehearsal material, so all response values are unknown/planned",
+  "assumptions": [
+    "no catalyst X is used whenever temperature >= 70 C"
+  ],
+  "change_log": [
+    "negative fixture: duplicate check_id/observable_field in hypotheses_review must fail"
+  ],
+  "failures": [],
+  "reproducibility": {
+    "validator": "scripts/validate_result.py",
+    "command": "python3 scripts/validate_result.py --case references/rehearsal/case.json --result references/rehearsal/result.good.json --root references/rehearsal"
+  },
+  "validation": {
+    "passed": false,
+    "recomputed_at_runtime": true,
+    "checks": "negative fixture: hypothesis review uniqueness must fail; run scripts/validate_result.py to reproduce"
+  },
+  "hypotheses_review": [
+    {
+      "hypothesis_id": "H-1",
+      "check_id": "chk-evidence",
+      "observable_field": "evidence[].hash",
+      "falsifier": "recorded hash differs from a fresh recomputation of the referenced file",
+      "verification_method": "recompute SHA-256 from the actual file and re-open the locator",
+      "revision_if_failed": "set validation.passed=false and record the unresolved source"
+    },
+    {
+      "hypothesis_id": "H-2",
+      "check_id": "chk-evidence",
+      "observable_field": "evidence[].hash",
+      "falsifier": "same falsifier restated with different prose but the same observable field",
+      "verification_method": "reuse the same runtime check",
+      "revision_if_failed": "reject the hypothesis set rather than double-count one check"
+    }
+  ]
+}

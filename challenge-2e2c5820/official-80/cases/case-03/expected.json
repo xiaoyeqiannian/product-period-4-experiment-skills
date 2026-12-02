@@ -1,0 +1,21 @@
+{
+  "verdict": "conditionally_feasible",
+  "categories_satisfied": 6,
+  "must_status": {
+    "伦理与安全": "needs_confirmation"
+  },
+  "totals": {
+    "total_cost": 12550.0,
+    "total_hours": 161.0,
+    "critical_lead_days": 21.0
+  },
+  "domain_violations": 0,
+  "human_confirmation": [
+    "animal",
+    "human_samples",
+    "hazardous_reagent"
+  ],
+  "unknowns_contains": [
+    "审批状态未确认"
+  ]
+}

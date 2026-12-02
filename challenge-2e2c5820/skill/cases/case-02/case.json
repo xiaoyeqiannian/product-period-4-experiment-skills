@@ -1,0 +1,34 @@
+{
+  "case_id": "REHEARSAL-02-incomplete",
+  "_note": "本地合成演练案例，非平台正式案例；故意缺时间/风险/伦理，且参数越界。",
+  "plan": "【版本 v2.0】\n假设与变量：假设 H2 温度升高促进反应。自变量为温度（40/60 °C）。因变量为产率。\n对照组：空白对照（不加催化剂）。\n设备材料：反应釜（型号 R-100，容积 500 mL）；催化剂 5 g。\n参数范围：反应温度目标 80 °C。",
+  "resources": [
+    {
+      "name": "催化剂",
+      "quantity": 5,
+      "unit": "g"
+    },
+    {
+      "name": "反应釜耗材",
+      "quantity": 2,
+      "unit": "套",
+      "unit_cost": 1500.0
+    }
+  ],
+  "steps": [
+    {
+      "name": "升温反应",
+      "duration": 6,
+      "unit": "h"
+    }
+  ],
+  "parameter_domains": [
+    {
+      "name": "反应温度",
+      "min": 20,
+      "max": 70,
+      "value": 80,
+      "unit": "°C"
+    }
+  ]
+}

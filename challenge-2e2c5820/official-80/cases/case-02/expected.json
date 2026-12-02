@@ -1,0 +1,21 @@
+{
+  "verdict": "not_feasible_under_domain",
+  "categories_satisfied": 3,
+  "must_status": {
+    "时间成本": "missing",
+    "风险与异常": "missing",
+    "伦理与安全": "missing"
+  },
+  "totals": {
+    "total_hours": 6.0
+  },
+  "absent_totals": [
+    "total_cost",
+    "critical_lead_days"
+  ],
+  "domain_violations": 1,
+  "human_confirmation": [],
+  "unknowns_contains": [
+    "单价缺失"
+  ]
+}

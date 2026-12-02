@@ -1,0 +1,30 @@
+{
+  "case_id": "EXAMPLE-01-minimal",
+  "_note": "示意输入，非正式案例",
+  "plan": "假设 H1：温度升高加快反应。自变量温度（25/40 °C）。对照：空白对照。设备：水浴锅。参数：温度 25 °C。",
+  "resources": [
+    {
+      "name": "水浴锅耗材",
+      "quantity": 1,
+      "unit": "套",
+      "unit_cost": 100.0,
+      "lead_time_days": 2
+    }
+  ],
+  "steps": [
+    {
+      "name": "反应",
+      "duration": 2,
+      "unit": "h"
+    }
+  ],
+  "parameter_domains": [
+    {
+      "name": "温度",
+      "min": 20,
+      "max": 50,
+      "value": 25,
+      "unit": "°C"
+    }
+  ]
+}

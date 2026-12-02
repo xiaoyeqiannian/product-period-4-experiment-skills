@@ -1,0 +1,44 @@
+{
+  "case_id": "rehearsal-param-001",
+  "task": "Synthetic rehearsal case (NOT an official case answer). It contains one out-of-bounds candidate and one mutual-exclusion candidate, and it declares machine-readable parameter_bounds and mutual_exclusions so that the source-grounded constraint checks in SKILL.md can be exercised end to end.",
+  "output_contract": {
+    "fields": [
+      "status",
+      "input_identity",
+      "plan",
+      "search_strategy",
+      "comparison",
+      "evidence",
+      "evidence_status",
+      "risks_and_exceptions",
+      "confirmation_items",
+      "uncertainty",
+      "assumptions",
+      "change_log",
+      "failures",
+      "reproducibility",
+      "validation"
+    ]
+  },
+  "material_root": "materials",
+  "parameter_bounds": {
+    "temperature_C": [20, 60],
+    "residence_min": [5, 20]
+  },
+  "mutual_exclusions": [
+    {"when": {"temperature_C": 75, "catalyst": "X"},
+     "rule": "temperature >= 70 C must not be combined with catalyst X"},
+    {"when": {"residence_min": 20, "catalyst": "X"},
+     "rule": "catalyst X must not be combined with the 20 min residence (heat-transfer limit)"}
+  ],
+  "candidate_plans": [
+    {"id": "plan-A", "summary": "temperature 60 C, residence 10 min",
+     "source_feasibility": "feasible"},
+    {"id": "plan-B", "summary": "temperature 90 C, residence 10 min",
+     "source_feasibility": "infeasible",
+     "source_violated_rule": "temperature 90 C exceeds the device range 20-80 C and the M2 material limit 60 C"},
+    {"id": "plan-C", "summary": "temperature 75 C with catalyst X, residence 10 min",
+     "source_feasibility": "infeasible",
+     "source_violated_rule": "temperature 75 C (>= 70 C) combined with catalyst X violates the mutual-exclusion rule"}
+  ]
+}

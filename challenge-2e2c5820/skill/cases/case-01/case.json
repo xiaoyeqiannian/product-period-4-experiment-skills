@@ -1,0 +1,71 @@
+{
+  "case_id": "REHEARSAL-01-complete",
+  "_note": "本地合成演练案例，非平台正式案例；plan 为已知 ground truth。",
+  "plan": "【版本 v1.0】\n假设与变量：假设 H1 药物 X 在 10 µM 下抑制细胞增殖。自变量为药物浓度（0/1/10 µM）。因变量为 24 h 细胞活力。\n对照组：阴性对照为 DMSO 0.1% 溶剂对照；阳性对照为顺铂 5 µM。\n设备材料：酶标仪（型号 SpectraMax i3x，检测波长 450 nm）。材料：RPMI-1640 培养基 500 mL、胎牛血清 50 mL。\n时间成本：预计周期 3 天，人工 16 h；细胞培养占 48 h；耗材预算 2000 元。\n参数范围：温度 37 °C ± 1 °C；CO2 浓度 5 %；药物浓度范围 0–20 µM。\n风险与异常：风险为细胞污染。异常处置：若 OD450 偏差 >20% 则重复实验；设备故障时改用备用酶标仪；温控失败 >38 °C 时终止。\n伦理与安全：本方案不涉及动物、人体样本或个人数据，无需伦理审批。生物安全等级 BSL-1；消毒用 75 % 乙醇。废液按生物废弃物处置（约 1 L/周）。",
+  "resources": [
+    {
+      "name": "培养基",
+      "quantity": 500,
+      "unit": "mL",
+      "unit_cost": 0.6,
+      "lead_time_days": 3,
+      "hours": 4
+    },
+    {
+      "name": "胎牛血清",
+      "quantity": 50,
+      "unit": "mL",
+      "unit_cost": 8.0,
+      "lead_time_days": 7,
+      "hours": 2
+    },
+    {
+      "name": "药物 X",
+      "quantity": 10,
+      "unit": "mg",
+      "unit_cost": 20.0,
+      "lead_time_days": 5,
+      "hours": 2
+    }
+  ],
+  "steps": [
+    {
+      "name": "铺板",
+      "duration": 2,
+      "unit": "h"
+    },
+    {
+      "name": "加药孵育",
+      "duration": 24,
+      "unit": "h"
+    },
+    {
+      "name": "检测",
+      "duration": 1,
+      "unit": "h"
+    }
+  ],
+  "parameter_domains": [
+    {
+      "name": "温度",
+      "min": 36,
+      "max": 38,
+      "value": 37,
+      "unit": "°C"
+    },
+    {
+      "name": "CO2",
+      "min": 4,
+      "max": 6,
+      "value": 5,
+      "unit": "%"
+    },
+    {
+      "name": "药物浓度",
+      "min": 0,
+      "max": 20,
+      "value": 10,
+      "unit": "µM"
+    }
+  ]
+}

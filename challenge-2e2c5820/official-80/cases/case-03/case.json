@@ -1,0 +1,64 @@
+{
+  "case_id": "REHEARSAL-03-ethics",
+  "_note": "本地合成演练案例，非平台正式案例；涉及动物/人体样本/危险试剂且审批未确认。",
+  "plan": "【版本 v3.0】\n假设与变量：假设 H3 标志物 Y 在疾病组升高。自变量为分组（疾病/健康）；因变量为 48 h 标志物浓度。\n对照组：健康对照 30 例；阳性对照为标准品 10 ng/mL。\n设备材料：荧光定量 PCR 仪（型号 QuantStudio 5）；Trizol 裂解液 100 mL。\n时间成本：总周期 14 天，人工 30 h，样本周转 7 天。\n参数范围：退火温度 60 °C ± 0.5 °C；上样量 2 µg。\n风险与异常：风险为样本降解。异常处置：若 CT 值偏差 >5 % 则重测；RNA 质量不达标时改用备用样本。\n伦理与安全：本研究使用小鼠 60 只，动物伦理审批尚未提交。另涉及人体血液样本 30 例，IRB 审批状态未确认。使用 Trizol 为危险试剂，需生物安全风险评估。",
+  "resources": [
+    {
+      "name": "Trizol",
+      "quantity": 100,
+      "unit": "mL",
+      "unit_cost": 3.5,
+      "lead_time_days": 10,
+      "hours": 6
+    },
+    {
+      "name": "PCR 试剂盒",
+      "quantity": 2,
+      "unit": "盒",
+      "unit_cost": 2500.0,
+      "lead_time_days": 14,
+      "hours": 8
+    },
+    {
+      "name": "小鼠",
+      "quantity": 60,
+      "unit": "只",
+      "unit_cost": 120.0,
+      "lead_time_days": 21,
+      "hours": 16
+    }
+  ],
+  "steps": [
+    {
+      "name": "样本采集",
+      "duration": 5,
+      "unit": "d"
+    },
+    {
+      "name": "RNA 提取",
+      "duration": 8,
+      "unit": "h"
+    },
+    {
+      "name": "qPCR",
+      "duration": 3,
+      "unit": "h"
+    }
+  ],
+  "parameter_domains": [
+    {
+      "name": "退火温度",
+      "min": 58,
+      "max": 62,
+      "value": 60,
+      "unit": "°C"
+    },
+    {
+      "name": "上样量",
+      "min": 1,
+      "max": 2,
+      "value": 2,
+      "unit": "µg"
+    }
+  ]
+}
