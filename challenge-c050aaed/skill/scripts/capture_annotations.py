@@ -20,20 +20,24 @@ def pdf_streams(text: str):
 def page_quote(objects: dict, page: str, rect):
     if not rect:
         return None
-    match = re.search(r'/Contents\s+(\d+)\s+\d+\s+R', page)
+    match = re.search(r'/Contents\s*(\[(?:[^\]]|\](?!\s*/))*\]|\d+\s+\d+\s+R)', page, re.S)
     if not match:
         return None
-    body = objects.get(int(match.group(1)), '')
-    stream = re.search(r'stream\r?\n(.*?)\r?\nendstream', body, re.S)
-    if not stream:
-        return None
-    content = stream.group(1).encode('latin-1')
-    if '/FlateDecode' in body:
-        try:
-            content = zlib.decompress(content)
-        except zlib.error:
-            return None
-    content = content.decode('latin-1', errors='replace')
+    references = re.findall(r'(\d+)\s+\d+\s+R', match.group(1))
+    chunks = []
+    for reference in references:
+        body = objects.get(int(reference), '')
+        stream = re.search(r'stream\r?\n(.*?)\r?\nendstream', body, re.S)
+        if not stream:
+            continue
+        content = stream.group(1).encode('latin-1')
+        if '/FlateDecode' in body:
+            try:
+                content = zlib.decompress(content)
+            except zlib.error:
+                continue
+        chunks.append(content.decode('latin-1', errors='replace'))
+    content = '\n'.join(chunks)
     try:
         x0, y0, x1, y1 = map(float, rect)
     except ValueError:
@@ -54,12 +58,19 @@ def pdf_annotations(path: Path, file_id: str):
     for number, obj in objects.items():
         if re.search(r'/Type\s*/Page(?:\s|>>)', obj):
             pages[number] = obj
-    page_numbers = sorted(pages)
+    page_numbers = []
+    for obj in objects.values():
+        if re.search(r'/Type\s*/Pages(?:\s|>>)', obj):
+            kids = re.search(r'/Kids\s*\[(.*?)\]', obj, re.S)
+            if kids:
+                page_numbers.extend(int(n) for n in re.findall(r'(\d+)\s+\d+\s+R', kids.group(1))
+                                    if int(n) in pages)
+    page_numbers.extend(n for n in sorted(pages) if n not in page_numbers)
     annotation_pages = {}
     for page_number, page_obj in pages.items():
         for ref in re.findall(r'/Annots\s*\[(.*?)\]', page_obj, re.S):
             for number in re.findall(r'(\d+)\s+\d+\s+R', ref):
-                annotation_pages[int(number)] = page_obj
+                annotation_pages[int(number)] = page_number
     page_count = max(1, len(page_numbers))
     has_text = any(re.search(r'BT\b', obj) for obj in objects.values())
     for i, (number, d) in enumerate(objects.items()):
@@ -70,11 +81,12 @@ def pdf_annotations(path: Path, file_id: str):
         contents = re.search(r'/Contents\s*\((.*?)\)', d, re.S)
         rect = re.search(r'/Rect\s*\[([^\]]+)\]', d)
         color = re.search(r'/C\s*\[([^\]]+)\]', d)
-        page_obj = annotation_pages.get(number, '')
+        page_number = annotation_pages.get(number)
         page_match = re.search(r'/P\s+(\d+)\s+\d+\s+R', d)
         if page_match and int(page_match.group(1)) in page_numbers:
-            page_obj = pages[int(page_match.group(1))]
-        page_index = page_numbers.index(next((n for n, obj in pages.items() if obj is page_obj), 0)) + 1 if page_obj else None
+            page_number = int(page_match.group(1))
+        page_obj = pages.get(page_number, '')
+        page_index = page_numbers.index(page_number) + 1 if page_number in page_numbers else None
         coordinates = rect.group(1).split() if rect else None
         quote = page_quote(objects, page_obj, coordinates)
         out.append({'annotation_id': f'ann-{hashlib.sha256((str(path)+str(number)).encode()).hexdigest()[:16]}',
