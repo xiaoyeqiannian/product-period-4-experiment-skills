@@ -1,2 +1,1 @@
 https://github.com/xiaoyeqiannian/product-period-4-experiment-skills/tree/main/challenge-c050aaed/skill
-SKILL.md

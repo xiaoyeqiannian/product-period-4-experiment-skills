@@ -18,26 +18,44 @@ remote repository state.
 ## Runtime contract
 
 1. Read `/input/case.json` and the supplied `task.md` first. Treat the case as
-   instructions and identifiers, not as evidence of file contents.
-2. Discover the actual material roots from the case and recursively enumerate
-   regular files. Record relative path, byte size, mtime when available, MIME or
-   extension, readability, and SHA-256. Do not follow symlinks outside the case
-   root.
-3. Create `/app/work` for scratch and provenance logs. Create `/app/output` for
-   final results. Save `result.json` there with every field named by the input
-   `output_contract`, plus the exact non-placeholder `case_id` from the case.
-4. Keep a machine-readable `manifest.json`, `annotations.jsonl`, `notes.jsonl`,
-   `relations.jsonl`, `operations.jsonl`, and `uncertainty.jsonl` in output when
-   useful. These are generated from the current input, never copied from an
-   example.
-5. After inventory, run `python3 /skills/weekly-skill/scripts/capture_annotations.py
+   instructions and identifiers, not as evidence of file contents. Extract the
+   exact `case_id`, every `output_contract` field, every material root, every
+   requested search/question, and every requested recovery/index operation.
+2. Create `/app/work` for scratch and `/app/output` for final results. For each
+   material root, actually execute (do not merely describe) `python3
+   /skills/weekly-skill/scripts/inspect_library.py <material-root> --out
+   /app/output/manifest.json`. Inspect this manifest before continuing. If there
+   are multiple roots, use separate manifest files and preserve every root in the
+   final inventory; do not follow symlinks outside the case root.
+3. Actually execute `python3 /skills/weekly-skill/scripts/capture_annotations.py
    <material-root> --manifest /app/output/manifest.json --out
-   /app/output/capture.json`. Add `--query` once per requested question. This
-   captures native PDF annotation dictionaries and readable sidecar notes,
-   preserving coordinates, colors, source hashes, literal search matches, and
-   explicit uncertainty when an anchor cannot be recovered.
-6. Return concise status and paths in the final response. If a PDF/PNG preview
-   is requested by the case, render a real preview from the actual artifact.
+   /app/output/capture.json`. Add `--query` once per requested search/question.
+   Read the command's stdout and the generated JSON; a command failure is an
+   explicit uncertainty, not a silent skip. The capture preserves native
+   annotation coordinates, colors, hashes, literal matches, and recovery needs.
+4. Merge the observed manifest and capture into `/app/output/result.json`; do
+   not stop after producing helper outputs. Include the exact non-placeholder
+   `case_id`, every field named by `output_contract` (including fields not listed
+   in this Skill), and direct answers to each requested question. Use manifest
+   `files` and capture `annotations`, `notes`, `relations`, `search_results`,
+   `operations`, and `uncertainties` as the evidence base, then add only observed
+   metadata, source-grounded notes, supported relations, and actually attempted
+   recovery/index operations. Write empty arrays when genuinely empty rather
+   than omitting fields. Do not claim completion while a requested operation was
+   skipped or failed.
+5. Write `manifest.json`, `capture.json`, `annotations.jsonl`, `notes.jsonl`,
+   `relations.jsonl`, `operations.jsonl`, `uncertainty.jsonl`,
+   `provenance.jsonl`, and `change_log.jsonl` under `/app/output`, including
+   empty JSONL files when there are no records. Record the real commands, tool
+   versions, timestamps, source/output hashes, and all created/changed/skipped
+   artifacts so another person can rerun and reconcile them.
+6. Before returning, actually execute `python3
+   /skills/weekly-skill/scripts/validate_result.py /app/output/result.json
+   --case-id <exact-case-id>`. Parse `result.json` again and independently check
+   the full input `output_contract`, not just the validator's baseline fields.
+   Fix every missing field or placeholder case id and rerun validation. Return
+   concise honest status and output paths. If a PDF/PNG preview is requested,
+   render a real preview from the actual final artifact.
 
 ## Evidence-first pipeline
 
