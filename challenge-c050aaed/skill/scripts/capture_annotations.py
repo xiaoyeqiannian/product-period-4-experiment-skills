@@ -137,7 +137,8 @@ def main():
         if ann.get('contents'):
             notes.append({'note_id':'note-'+ann['annotation_id'][4:],'kind':'context','text':ann['contents'],'source_annotation_ids':[ann['annotation_id']],'source_file_id':ann['source_file_id'],'locator':{'page':ann.get('page'),'rect':ann.get('rect')},'support_quotes':[ann.get('quote') or ann['contents']],'created_from':'native_or_sidecar_annotation','confidence':'observed'})
     for ann in annotations:
-        relations.append({'type':'annotation_supports_note','annotation_id':ann['annotation_id'],'note_id':'note-'+ann['annotation_id'][4:],'evidence_ids':[ann['annotation_id']],'basis':'note is generated directly from the captured annotation','confidence':'observed'})
+        if ann.get('contents'):
+            relations.append({'type':'annotation_supports_note','annotation_id':ann['annotation_id'],'note_id':'note-'+ann['annotation_id'][4:],'evidence_ids':[ann['annotation_id']],'basis':'note is generated directly from the captured annotation','confidence':'observed'})
     for f in manifest.get('files', []):
         if f.get('duplicate_of'):
             relations.append({'type':'duplicate_of','source_file_id':f['id'],'target_file_id':f['duplicate_of'],'evidence_ids':[f['id'],f['duplicate_of']],'basis':'exact SHA-256 equality','confidence':'exact'})
