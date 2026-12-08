@@ -1,0 +1,4 @@
+{
+  "robust_z_threshold": 3.5,
+  "min_relative_deviation": 0.01
+}

@@ -1,0 +1,21 @@
+{
+  "case_id": "illustrative-readout",
+  "objective": "Illustrative worked example for the interpretation Skill (not an official fixed case).",
+  "output_contract": {
+    "case_id": null,
+    "status": null,
+    "trend_analysis": null,
+    "anomalies": null,
+    "cause_analysis": null,
+    "verification_plan": null,
+    "next_experiments": null
+  },
+  "series": [
+    {
+      "name": "readout",
+      "unit": "a.u.",
+      "saturation_limit": 100.0,
+      "values": [10.1, 10.3, 9.9, 10.0, 10.2, 9.8, 10.4, 10.1, 10.0, 9.9, 10.2, 41.7, 10.0, 9.9, 10.3, 105.0, 10.1, 10.2]
+    }
+  ]
+}
