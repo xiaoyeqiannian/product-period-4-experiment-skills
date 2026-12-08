@@ -71,6 +71,8 @@ def pdf_annotations(path: Path, file_id: str):
         for ref in re.findall(r'/Annots\s*\[(.*?)\]', page_obj, re.S):
             for number in re.findall(r'(\d+)\s+\d+\s+R', ref):
                 annotation_pages[int(number)] = page_number
+    if not data.startswith(b'%PDF-') or not objects:
+        raise ValueError('PDF header or indirect objects are missing')
     page_count = max(1, len(page_numbers))
     has_text = any(re.search(r'BT\b', obj) for obj in objects.values())
     for i, (number, d) in enumerate(objects.items()):
@@ -113,9 +115,13 @@ def main():
             uncertainties.append({'type':'permission_denied','target':fid,'recovery':'restore read permission and rerun'})
             continue
         if p.suffix.lower()=='.pdf':
-            found, page_count, has_text = pdf_annotations(p, fid); annotations.extend(found)
-            if not has_text:
-                uncertainties.append({'type':'no_text_layer','target':fid,'recovery':'run OCR on the actual PDF/image and review anchors','page_count':page_count})
+            try:
+                found, page_count, has_text = pdf_annotations(p, fid); annotations.extend(found)
+                if not has_text:
+                    uncertainties.append({'type':'no_text_layer','target':fid,'recovery':'run OCR on the actual PDF/image and review anchors','page_count':page_count})
+            except (OSError, ValueError) as exc:
+                uncertainties.append({'type':'corrupt_pdf','target':fid,'recovery':'repair or replace the source PDF and rerun; do not OCR malformed bytes','detail':str(exc)})
+                operations.append({'timestamp':observed,'operation':'capture_annotations','target':fid,'status':'failed','reason':str(exc),'recovery':'restore a readable PDF with a valid page tree'})
         elif p.suffix.lower() in {'.json','.jsonl'}:
             try:
                 raw=p.read_text(encoding='utf-8')
