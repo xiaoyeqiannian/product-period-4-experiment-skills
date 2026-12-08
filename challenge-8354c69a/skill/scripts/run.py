@@ -212,6 +212,50 @@ def render_markdown(result):
                 lines.append(f"- cohort deviation: {dev.get('judgment')}")
             lines.append("")
 
+    # 1b) 配对比较 — within-partition paired factor comparison (e.g. est1 vs est2).
+    paired = result.get("paired_estimator_comparison") or {}
+    if paired.get("status") == "applicable":
+        lines.append("## Paired estimator comparison (within-partition)")
+        factor = paired.get("factor") or {}
+        lines.append(f"- factor: `{factor.get('key')}` levels={factor.get('levels')}; "
+                     f"pairing key: `{paired.get('pairing_key')}`")
+        lines.append(f"- delta = {paired.get('delta_definition')}.")
+        lines.append(f"- pairs total={paired.get('pairs_total')}, "
+                     f"missing={paired.get('missing_pairs_total')}, "
+                     f"inconsistent={paired.get('inconsistent_pairs_total')}; "
+                     f"mean_delta={paired.get('mean_delta')}, median_delta={paired.get('median_delta')}.")
+        mx = paired.get("max_abs_delta_pair") or {}
+        if mx.get("delta") is not None:
+            lines.append(
+                f"- max |delta| pair: `{mx.get('pair_key')}` -> "
+                f"{mx.get('level_a')}={mx.get('value_a')} (index {mx.get('index_a')}) vs "
+                f"{mx.get('level_b')}={mx.get('value_b')} (index {mx.get('index_b')}) => "
+                f"delta={mx.get('delta')}"
+            )
+        for g in paired.get("per_group", []) or []:
+            lines.append("")
+            grp = g.get("group")
+            grp_txt = ", ".join(f"{k}={v}" for k, v in grp.items()) if isinstance(grp, dict) else str(grp)
+            lines.append(f"### {grp_txt} ({g.get('series')})")
+            lines.append(f"- n_pairs={g.get('n_pairs')}, mean_delta={g.get('mean_delta')}, "
+                         f"median_delta={g.get('median_delta')}; "
+                         f"missing={g.get('n_missing_pairs')}")
+            for p in g.get("pairs", []) or []:
+                lines.append(
+                    f"- `{p.get('pair_key')}`: {p.get('level_a')}={p.get('value_a')} "
+                    f"(index {p.get('index_a')}) vs {p.get('level_b')}={p.get('value_b')} "
+                    f"(index {p.get('index_b')}) => delta={p.get('delta')}"
+                )
+            for m in g.get("missing_pairs", []) or []:
+                lines.append(
+                    f"- ⚠ missing pair: pair key `{m.get('pair_key')}` has "
+                    f"{m.get('present_level')}={m.get('present_value')} but no "
+                    f"`{m.get('missing_level')}` record (not imputed)."
+                )
+            for inc in g.get("inconsistent_pairs", []) or []:
+                lines.append(f"- ⚠ inconsistent pair: `{inc.get('pair_key')}` {inc.get('note')}")
+        lines.append("")
+
     # 2) 异常点 — which objects were flagged, how far they are, by what rule.
     if result.get("anomalies"):
         lines.append("## Anomalies")
@@ -521,6 +565,22 @@ def main():
                 "stop_condition": "Do not infer values for an unreadable source.",
             } for nv in not_verifiable
         ]
+
+    # Real rendered previews (PDF/PNG via matplotlib when importable, honest
+    # stdlib SVG fallback otherwise). Optional: a render failure never fails the
+    # interpretation and is recorded verbatim in `result["previews"]`.
+    try:
+        import render_preview
+        result["previews"] = render_preview.render_previews(
+            args.output.parent, result, case.get("series", []))
+    except Exception as exc:  # noqa: BLE001 - previews are optional, never crash the run
+        result["previews"] = {
+            "backend": None,
+            "error": f"{type(exc).__name__}: {exc}",
+            "anomalies_total": len(result.get("anomalies", [])),
+            "anomalies_matched": 0,
+            "anomalies_mismatched": len(result.get("anomalies", [])),
+        }
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")

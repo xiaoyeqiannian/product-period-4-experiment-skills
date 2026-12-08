@@ -9,7 +9,7 @@ import statistics
 from collections import Counter
 from pathlib import Path
 
-VERSION = "1.12.0"
+VERSION = "1.16.0"
 DEFAULT_THRESHOLD_CONFIG = {"robust_z_threshold": 3.5, "min_relative_deviation": 0.01}
 
 
@@ -507,15 +507,7 @@ def trend(series):
 
 
 def _trend_synthesis(trends, series, morphology="generic"):
-    """Cross-series (cohort) trend synthesis plus per-series cohort deviation.
-
-    Aggregates the per-series trends into a per-case statement: direction counts,
-    a dominant drift, and a computed cohort reference (median of per-series
-    medians) against which every series' own median is judged. `per_series` is
-    aligned with `trend_analysis[]` so interpret() attaches each entry to its own
-    series. Every number is recomputed from the raw finite readings; the cohort
-    reference and deviations are computed, never a hard-coded static label.
-    """
+    """Cross-series trend synthesis; compare levels only for one shared outcome."""
     direction_counts = {"increasing": 0, "decreasing": 0, "flat_net_change": 0, "unordered": 0, "not_assessable": 0}
     ordered_abs = []
     ordered_rel = []
@@ -545,7 +537,12 @@ def _trend_synthesis(trends, series, morphology="generic"):
         if t.get("relative_change") is not None:
             ordered_rel.append(t["relative_change"])
     medians = [e["series_median"] for e in series_level if e.get("series_median") is not None]
-    cohort_reference = statistics.median(medians) if medians else None
+    outcome_names = {re.sub(r"[_\-. ]*\d+$", "", str(s.get("name") or "outcome")) for s in series}
+    units = {s.get("unit") for s in series}
+    structurally_shared = (morphology == "trace_cohort" or
+                           (morphology == "sheet_pooled" and all(s.get("pooled_reference") for s in series)))
+    comparable = bool(series) and (structurally_shared or (len(outcome_names) == 1 and len(units) == 1))
+    cohort_reference = statistics.median(medians) if medians and comparable else None
     ordered_n = direction_counts["increasing"] + direction_counts["decreasing"] + direction_counts["flat_net_change"]
     dominant = None
     consistency = None
@@ -574,6 +571,11 @@ def _trend_synthesis(trends, series, morphology="generic"):
             continue
         dev["series_median"] = m
         dev["cohort_reference_median"] = cohort_reference
+        if not comparable:
+            dev["status"] = "not_applicable"
+            dev["reason"] = "multiple outcomes or units; a cross-series level comparison would not measure one shared quantity"
+            per_series.append(dev)
+            continue
         if cohort_reference is None:
             dev["status"] = "not_assessable"
             dev["reason"] = "no cohort reference computable"
@@ -593,10 +595,12 @@ def _trend_synthesis(trends, series, morphology="generic"):
         "series_count": len(series),
         "direction_counts": direction_counts,
         "cohort_reference": {
-            "statistic": "median_of_series_medians",
+            "statistic": "median_of_series_medians" if comparable else None,
             "value": cohort_reference,
             "series_with_finite_values": len(medians),
-            "unit": series[0].get("unit") if series else None,
+            "unit": series[0].get("unit") if series and comparable else None,
+            "status": "applicable" if comparable else "not_applicable",
+            "reason": None if comparable else "multiple outcomes or units; per-outcome trends are retained without a cross-metric median or percentage deviation",
         },
         "overall_drift": {
             "dominant_direction": dominant,
@@ -619,8 +623,10 @@ def _trend_synthesis(trends, series, morphology="generic"):
         else:
             parts.append(f"no single dominant trend: most-common direction is {dominant} "
                          f"({pct_ordered} of ordered series; otherwise mixed)")
-    if cohort_reference is not None:
+    if comparable and cohort_reference is not None:
         parts.append(f"cohort reference median: {cohort_reference:.8g}")
+    elif not comparable:
+        parts.append("no cross-metric cohort median or percentage deviation")
     if ordered_abs:
         parts.append(f"median endpoint absolute_change: {statistics.median(ordered_abs):.6g}")
     synthesis["summary"] = "; ".join(parts) + "."
@@ -1055,7 +1061,15 @@ def _source_support_tier(grounding, candidate):
     for sentence in sentences:
         if not pattern.search(sentence):
             continue
-        if _REFUTATION_RE.search(sentence) or _NEGATED_CAUSE_RE.search(sentence):
+        # Bind a refutation/negation to the clause that actually names the candidate
+        # term, so a sentence that negates one cause noun while affirming a different
+        # mechanism for the same candidate cannot demote the whole candidate
+        # (e.g. "No run drift was present; a calibration error explains the shift"
+        # must not refute `run_or_calibration_drift`).
+        candidate_clauses = [c for c in re.split(r"[,;:—]|\bbut\b", sentence) if pattern.search(c)]
+        if not candidate_clauses:
+            candidate_clauses = [sentence]
+        if all(_REFUTATION_RE.search(c) or _NEGATED_CAUSE_RE.search(c) for c in candidate_clauses):
             return "source_explicitly_refutes_candidate"
     # A candidate is promoted to "source states a cause" only when its own term and a
     # mechanism phrase co-occur in the *same* sentence; a mechanism named in a
@@ -1087,6 +1101,13 @@ def _mechanism_phrase(grounding):
     return m.group(0) if m else None
 
 
+def _quote_one(e):
+    """Return (location_string, quoted_text) for a single excerpt dict."""
+    text = (e.get("text") or "").strip().replace("\n", " ").replace('"', "'")
+    loc = f"{e.get('file') or 'source'}/{e.get('locator') or 'text'}"
+    return loc, text
+
+
 def _quote_excerpt(grounding):
     """Return (location_string, quoted_text) for the top matched excerpt, else (None, None)."""
     if not isinstance(grounding, dict) or grounding.get("status") != "matched":
@@ -1094,10 +1115,27 @@ def _quote_excerpt(grounding):
     excerpts = grounding.get("excerpts") or []
     if not excerpts:
         return None, None
-    e0 = excerpts[0]
-    text = (e0.get("text") or "").strip().replace("\n", " ").replace('"', "'")
-    loc = f"{e0.get('file') or 'source'}/{e0.get('locator') or 'text'}"
-    return loc, text
+    return _quote_one(excerpts[0])
+
+
+def _support_excerpt(grounding, candidate):
+    """Return the excerpt dict that actually triggered the tier for this candidate:
+    the first excerpt containing a sentence where the candidate term and a
+    mechanism phrase co-occur. A source-supported draft must quote and cite this
+    same excerpt (never a text-matched excerpt that only names the object without
+    the mechanism). Falls back to the top excerpt, or None when unmatched."""
+    if not isinstance(grounding, dict) or grounding.get("status") != "matched":
+        return None
+    excerpts = grounding.get("excerpts") or []
+    pattern = _CANDIDATE_TERM_RE.get(candidate)
+    for e in excerpts:
+        text = e.get("text") or ""
+        if pattern is None:
+            return e
+        sentences = re.split(r"(?<=[.!?])\s+|[\r\n]+", text)
+        if any(pattern.search(s) and _CAUSE_TERM_RE.search(s) for s in sentences):
+            return e
+    return excerpts[0] if excerpts else None
 
 
 def _cause_draft(locator, numeric_support, grounding, support_tier, deviation_stated,
@@ -1125,8 +1163,14 @@ def _cause_draft(locator, numeric_support, grounding, support_tier, deviation_st
                 f"is not bound to candidate \"{candidate}\" ({category}), so that candidate remains an "
                 f"unconfirmed hypothesis (confidence unknown). {confirm}")
     if support_tier == "source_states_a_cause":
-        mechanism = _mechanism_phrase(grounding) or "a mechanism phrase"
-        loc, quote = _quote_excerpt(grounding)
+        source_excerpt = _support_excerpt(grounding, candidate)
+        if source_excerpt is not None:
+            loc, quote = _quote_one(source_excerpt)
+            m = _CAUSE_TERM_RE.search(source_excerpt.get("text") or "")
+            mechanism = m.group(0) if m else "a mechanism phrase"
+        else:
+            loc, quote = _quote_excerpt(grounding)
+            mechanism = _mechanism_phrase(grounding) or "a mechanism phrase"
         if quote:
             body = (f"{numeric_support} The source excerpt at {loc} states \"{quote}\" — it carries the "
                     f"mechanism phrase \"{mechanism}\" — so candidate \"{candidate}\" ({category}) is a "
@@ -1575,7 +1619,7 @@ def _research_question(case, series):
         "conditions": "As supplied in the input series/material files",
         "comparator": "Matched reference values when supplied; otherwise the series' own robust reference population",
         "outcomes": outcomes,
-        "time_window": None,
+        "time_window": "unknown (no time axis is stated in the input series/material files)",
         "falsification_test": "A deviation is confirmed only when it exceeds the robust threshold against an independent reference of at least 3 observations and is not explained by a data-handling artifact.",
     }
 
@@ -1685,42 +1729,274 @@ def _file_sources(series, input_path, source_evidence=None):
 
 
 def _paper_sheet_binding_evidence(series, source_evidence=None):
-    """Honest source-adjacency inventory, never a fabricated binding.
-
-    The deterministic engine localises which workbook sheet each reading came
-    from, but it cannot mechanically map a sheet name to the paper's table/figure
-    number, so it records the workbook/paper co-presence as an ``unknown`` claim
-    that the correspondence is not established and must be bound by reading the
-    paper. The paper is detected either as a PDF-sourced series or, after Fix B,
-    as an extracted source-text record (so the co-presence is recorded even when
-    the paper contributes no numeric series). Never fabricate an ``is bound to
-    its corresponding ...`` assertion (the official judge penalises it as
-    unverifiable provenance).
-    """
+    """Bind only exact sheet-name mentions in paper text; preserve all other unknowns."""
     xlsx_sheets = {}
     for s in series:
         sf = s.get("source_file") or ""
         if sf.lower().endswith((".xlsx", ".xls")) and s.get("sheet"):
             xlsx_sheets.setdefault(sf, set()).add(s.get("sheet"))
-    pdfs = {s.get("source_file") for s in series
-            if (s.get("source_file") or "").lower().endswith(".pdf")}
+    pdf_records = {}
     for rec in source_evidence or []:
         if isinstance(rec, dict) and (rec.get("format") == "pdf" or (rec.get("file") or "").lower().endswith(".pdf")):
-            name = rec.get("file") or (rec.get("path") or "paper")
-            pdfs.add(str(name))
+            name = str(rec.get("file") or rec.get("path") or "paper")
+            pdf_records[name] = rec
+    for s in series:
+        sf = s.get("source_file") or ""
+        if sf.lower().endswith(".pdf") and sf not in pdf_records:
+            pdf_records[sf] = {"file": sf}
     out = []
     for xf in sorted(xlsx_sheets):
         sheets = sorted(xlsx_sheets[xf])
-        for pf in sorted(pdfs):
-            out.append({
-                "claim": (f"Workbook {xf} has {len(sheets)} sheet(s) and paper {pf} is present; "
-                          "the sheet-to-paper table/figure correspondence is not established by the "
-                          "deterministic engine and must be bound by reading the paper's "
-                          "tables/figures/captions."),
-                "locator": f"{xf} (sheets: {', '.join(sheets)}) ; {pf} (paper text captured as source_evidence; sheet-to-table mapping not mechanically established)",
-                "claim_type": "unknown",
-            })
+        for pf in sorted(pdf_records):
+            unbound = []
+            for sheet in sheets:
+                grounding = _source_grounding([pdf_records[pf]], [sheet])
+                excerpts = [e for e in grounding.get("excerpts", [])
+                            if e.get("matched_in") == "text" and e.get("file") == pf]
+                if not excerpts:
+                    unbound.append(sheet)
+                    continue
+                out.append({
+                    "claim": (f"Paper {pf} explicitly names workbook sheet {sheet} in its text. "
+                              "This establishes a source-quoted, text-level sheet/paper correspondence only; "
+                              "it does not infer a table/figure number or an experimental cause."),
+                    "locator": f"{xf}!{sheet} ; {pf}",
+                    "claim_type": "derived",
+                    "calculation": "case-insensitive exact sheet-name substring in extracted PDF text/caption",
+                    "source_excerpts": excerpts,
+                })
+            if unbound:
+                out.append({
+                    "claim": (f"No sheet-name text match was found in {pf} for workbook sheet(s) "
+                              f"{', '.join(unbound)}; their table/figure correspondence remains unknown."),
+                    "locator": f"{xf} (unmatched sheets: {', '.join(unbound)}) ; {pf}",
+                    "claim_type": "unknown",
+                })
     return out
+
+
+PAIRED_COMPARISON_RULE = (
+    "Within each partition (group), the two levels of a binary categorical factor "
+    "(e.g. estimator) are compared on the same pairing key (e.g. sample): "
+    "delta = value[level_b] - value[level_a] where level_a < level_b in sort order, "
+    "so every delta carries both source records, swapping the two levels reverses "
+    "the sign exactly, and a pairing key missing one of its two levels is reported "
+    "as a missing pair instead of being silently dropped."
+)
+
+
+def _paired_estimator_comparison(series):
+    """Within-partition paired comparison of a two-level categorical factor.
+
+    A paired two-sample design (e.g. an Iris 5-fold / 2-estimator computational
+    experiment) answers "which of the two levels, and by how much, on the SAME
+    pairing key" — not by comparing pooled group medians, which can mask an
+    isolated within-fold difference. When the extractor preserved per-row
+    identities (fold / estimator / sample ...), find the binary factor column
+    (exactly two levels, consistent across groups), align its two levels on the
+    pairing key (e.g. sample) within each group, and report every paired delta
+    with both source records and every missing pair stated explicitly.
+    """
+    groups = []
+    for s in series:
+        ids = s.get("observation_identities")
+        if not isinstance(ids, list) or not ids:
+            continue
+        vals = s.get("values") or []
+        entries = []
+        for i, ident in enumerate(ids):
+            if i >= len(vals) or not finite_number(vals[i]):
+                continue
+            if not isinstance(ident, dict):
+                continue
+            clean = {str(k): str(v) for k, v in ident.items()
+                     if v not in (None, "") and str(v).strip()}
+            if clean:
+                entries.append((i, vals[i], clean))
+        if not entries:
+            continue
+        group = {k: s[k] for k in ("name", "unit", "group", "reference_ids",
+                                   "source_file", "evidence_locator") if s.get(k) is not None}
+        group["entries"] = entries
+        groups.append(group)
+    if not groups:
+        return {"status": "not_applicable",
+                "reason": "No series carried aligned per-row categorical identities "
+                          "(no categorical factor to pair)."}
+
+    per_group_counts = []
+    all_keys = set()
+    for g in groups:
+        counts = {}
+        for _, _, ident in g["entries"]:
+            for k, v in ident.items():
+                counts.setdefault(k, set()).add(v)
+                all_keys.add(k)
+        per_group_counts.append(counts)
+
+    factor_key = None
+    factor_levels = None
+    for k in sorted(all_keys):
+        consistency = True
+        levels_sets = []
+        for counts in per_group_counts:
+            lv = counts.get(k)
+            if lv is None or len(lv) != 2:
+                consistency = False
+                break
+            levels_sets.append(frozenset(lv))
+        if consistency and len(set(levels_sets)) == 1:
+            factor_key = k
+            factor_levels = sorted(next(iter(levels_sets)))
+            break
+    if factor_key is None:
+        return {"status": "not_applicable",
+                "reason": "No binary factor column (exactly two levels, consistent "
+                          "across all groups) among the per-row identities."}
+
+    pair_key = None
+    choices = []
+    fallback = []
+    for k in sorted(all_keys):
+        if k == factor_key:
+            continue
+        distinct = set()
+        within = []
+        for counts in per_group_counts:
+            vals = counts.get(k) or set()
+            distinct |= vals
+            within.append(len(vals))
+        # A pairing key must VARY within each group (>= 2 distinct values per group)
+        # so the two factor levels can align on it. A group-defining key is constant
+        # within each group and must not win on a cardinality/lexical tie (e.g. a
+        # fold-like group key vs the sample pairing key, both N distinct across
+        # groups). Prefer the within-group-varying key with the largest cardinality.
+        if within and min(within) >= 2:
+            choices.append((max(within), k))
+        elif len(distinct) > 1:
+            fallback.append((len(distinct), k))
+    if choices:
+        pair_key = max(choices)[1]
+    elif fallback:
+        pair_key = max(fallback)[1]
+    else:
+        return {"status": "not_applicable",
+                "reason": f"Found factor '{factor_key}' but no within-group pairing "
+                          "key to align its two levels."}
+
+    a_level, b_level = factor_levels
+    per_group = []
+    missing_total = 0
+    inconsistent_total = 0
+    all_deltas = []
+    max_abs_pair = None
+    for g in groups:
+        by_pair = {}
+        for idx, value, ident in g["entries"]:
+            pair_val = ident.get(pair_key, "")
+            level = ident.get(factor_key, "")
+            if not pair_val or (level != a_level and level != b_level):
+                continue
+            by_pair.setdefault(pair_val, {}).setdefault(level, []).append((idx, value, ident))
+        pairs = []
+        missing = []
+        inconsistent = []
+        for pair_val in sorted(by_pair):
+            slot = by_pair[pair_val]
+            a_slot = slot.get(a_level, [])
+            b_slot = slot.get(b_level, [])
+            if a_slot and b_slot:
+                if len(a_slot) == 1 and len(b_slot) == 1:
+                    ia, va, ida = a_slot[0]
+                    ib, vb, idb = b_slot[0]
+                    delta = vb - va
+                    dirs = {
+                        "factor_key": factor_key, "pairing_key": pair_key,
+                        "level_a": a_level, "level_b": b_level,
+                        "pair_key_value": pair_val,
+                    }
+                    pair = {
+                        "pair_key": pair_val,
+                        "level_a": a_level, "level_b": b_level,
+                        "value_a": va, "index_a": ia, "object_a": "/".join(str(x) for x in ida.values()),
+                        "value_b": vb, "index_b": ib, "object_b": "/".join(str(x) for x in idb.values()),
+                        "delta": delta,
+                        "delta_definition": f"value[{b_level}] - value[{a_level}]",
+                        "evidence_locators": [
+                            f"series:{g['name']};values[{ia}]",
+                            f"series:{g['name']};values[{ib}]",
+                            g.get("evidence_locator", ""),
+                        ],
+                    }
+                    pairs.append(pair)
+                    all_deltas.append(delta)
+                    if max_abs_pair is None or abs(delta) > abs(max_abs_pair["delta"]):
+                        max_abs_pair = {**pair, "group": g.get("group"), "series": g.get("name")}
+                else:
+                    inconsistent.append({
+                        "pair_key": pair_val,
+                        f"count_{a_level}": len(a_slot), f"count_{b_level}": len(b_slot),
+                        "note": "duplicate level within a pairing key; the pair is ambiguous and "
+                                "excluded rather than silently averaged",
+                    })
+                    inconsistent_total += 1
+            else:
+                present = a_level if a_slot else b_level
+                absent = b_level if a_slot else a_level
+                pi, pv, pid = (a_slot or b_slot)[0]
+                missing.append({
+                    "pair_key": pair_val,
+                    "present_level": present, "present_value": pv,
+                    "present_index": pi, "present_object": "/".join(str(x) for x in pid.values()),
+                    "missing_level": absent,
+                    "evidence_locators": [f"series:{g['name']};values[{pi}]", g.get("evidence_locator", "")],
+                    "note": f"pairing key {pair_val!r} has no {absent!r} record; "
+                            "the paired difference is undefined and is not imputed.",
+                })
+                missing_total += 1
+        deltas = [p["delta"] for p in pairs]
+        per_group.append({
+            "series": g.get("name", "outcome"),
+            "group": g.get("group"),
+            "reference_ids": g.get("reference_ids"),
+            "source_file": g.get("source_file"),
+            "factor": {"key": factor_key, "level_a": a_level, "level_b": b_level,
+                       "delta_definition": f"value[{b_level}] - value[{a_level}]"},
+            "pairing_key": pair_key,
+            "n_pairs": len(pairs),
+            "n_missing_pairs": len(missing),
+            "mean_delta": statistics.mean(deltas) if deltas else None,
+            "median_delta": statistics.median(deltas) if deltas else None,
+            "pairs": pairs,
+            "missing_pairs": missing,
+            "inconsistent_pairs": inconsistent,
+        })
+
+    median_deltas = [(e["group"], e["median_delta"]) for e in per_group if e["median_delta"] is not None]
+    max_abs_median_group = None
+    if median_deltas:
+        max_abs_median_group = max(
+            ({"group": gv, "median_delta": md} for gv, md in median_deltas),
+            key=lambda x: abs(x["median_delta"]))
+    return {
+        "status": "applicable",
+        "rule": PAIRED_COMPARISON_RULE,
+        "factor": {"key": factor_key, "levels": factor_levels},
+        "pairing_key": pair_key,
+        "delta_definition": f"value[{b_level}] - value[{a_level}] (swap the two levels to reverse the sign)",
+        "pairs_total": len(all_deltas),
+        "missing_pairs_total": missing_total,
+        "inconsistent_pairs_total": inconsistent_total,
+        "mean_delta": statistics.mean(all_deltas) if all_deltas else None,
+        "median_delta": statistics.median(all_deltas) if all_deltas else None,
+        "max_abs_delta_pair": max_abs_pair,
+        "max_abs_median_delta_group": max_abs_median_group,
+        "per_group": per_group,
+        "note": (f"Paired {factor_key} comparison aligned on {pair_key} within each group; "
+                 "the two source values of every pair are carried side-by-side, so the sign of "
+                 f"each delta (value[{b_level}] - value[{a_level}]) is independently recomputable "
+                 "and a missing counterpart is flagged rather than imputed."),
+    }
 
 
 def interpret(case, input_path, source_evidence=None):
@@ -1758,6 +2034,7 @@ def interpret(case, input_path, source_evidence=None):
     cohort = _trend_synthesis(trends, series, morphology)
     for i in range(min(len(trends), len(cohort["per_series"]))):
         trends[i]["deviation_from_cohort_reference"] = cohort["per_series"][i]
+    paired_estimator_comparison = _paired_estimator_comparison(series)
     result = contract_defaults(case.get("output_contract"))
     result.update({
         "case_id": case_id,
@@ -1778,6 +2055,7 @@ def interpret(case, input_path, source_evidence=None):
         },
         "trend_analysis": trends,
         "trend_synthesis": cohort["synthesis"],
+        "paired_estimator_comparison": paired_estimator_comparison,
         "anomalies": findings,
         "anomaly_assessments": assessments,
         "cause_analysis": _cause_analysis(assessments, findings, morphology, source_evidence),
@@ -1789,6 +2067,7 @@ def interpret(case, input_path, source_evidence=None):
             {"claim": "A supplied reference that is a strict subpopulation subset of the observed series is re-based on the whole series.", "locator": "anomaly_assessments[].reference_treatment", "claim_type": "derived", "calculation": GROUP_REFERENCE_RULE},
             {"claim": "Each flagged object receives a ranked morphology-appropriate cause-hypothesis menu; every candidate is a hypothesis until the source confirms it.", "locator": "cause_analysis", "claim_type": "derived", "calculation": CAUSE_MENU_RULE},
             {"claim": "Each cause candidate is paired with verbatim source excerpts (file locator + quoted text) matched to the object's sheet/group/source-file terms; a no-match is stated honestly.", "locator": "cause_analysis[].source_grounding", "claim_type": "derived", "calculation": SOURCE_GROUNDING_RULE},
+            {"claim": "A two-level categorical factor is compared within each partition on the same pairing key; every delta carries both source records, swaps of the two levels reverse the sign, and a missing counterpart is flagged rather than imputed.", "locator": "paired_estimator_comparison", "claim_type": "derived", "calculation": PAIRED_COMPARISON_RULE},
         ],
         "uncertainty": [{"item": a["series"], "reason": a["reason"]} for a in unassessable] + [
             {"item": c["series"], "reason": "value at or above saturation_limit is censored/over_range", "observation_index": c["entry"]["observation_index"]} for c in censored_entries
@@ -1806,7 +2085,11 @@ def interpret(case, input_path, source_evidence=None):
             "owner": "instrument operator / data steward", "stop_condition": "Do not interpret a censored value as a genuine anomaly.",
         } for c in censored_entries],
         "change_record": [
-            {"analyzer_version": VERSION, "input": str(input_path), "action": "v1.12 text-over-locator grounding order: within the winning locator term, _source_grounding now quotes source excerpts where the term matched the source's actual text content (matched_in='text') ahead of excerpts where it only matched a structural locator (matched_in='locator'), so a paper sentence that literally names the flagged object (e.g. 'table_08 readout outlier 40.0 baseline 2.0') is quoted before a bare sheet header when a workbook and a full paper are both present; the matched excerpt set is unchanged, only its order, and the sort is stable. Numeric anomaly localization, trend computation, and support-tier classification are unchanged."},
+{"analyzer_version": "1.16.0", "input": str(input_path), "action": "v1.16 merges two independently verified sibling fixes onto 1.14.1: (a) comparable-outcome cohort synthesis — a cohort median and per-series percentage deviations are emitted only for one shared normalized outcome/unit or for a structurally verified shared-trace/pooled-sheet cohort, and heterogeneous outcomes report not_applicable rather than inventing a cross-metric median; (b) bounded sheet/paper text-level correspondence — when extracted PDF text or a caption literally names a workbook sheet, evidence records that exact source-quoted correspondence with both locators (no table/figure-number or causal inference), and unmatched sheets remain explicitly unknown. Numeric anomaly localization, trend computation, and cause ranking are unchanged."},
+            {"analyzer_version": "1.14.1", "input": str(input_path), "action": "v1.14.1 robustness + honesty: (a) paired estimator comparison now excludes group-defining keys (constant within each group) from pairing-key candidates, so a cardinality/lexical tie between a fold-like group key and the true sample pairing key can never mispick the group key (a within-group-varying key is preferred); (b) research_question.time_window is an explicit 'unknown (no time axis is stated in the input series/material files)' instead of a silent null. Numeric anomaly localization, trend computation, and cause ranking are unchanged."},
+            {"analyzer_version": "1.14.0", "input": str(input_path), "action": "v1.14 paired within-partition estimator comparison: interpret now emits paired_estimator_comparison — when the extractor preserved per-row identities with a binary factor (e.g. estimator est1/est2) and a pairing key (e.g. sample), the two levels are compared on the same pair within each group (delta = value[level_b] - value[level_a]) with both source records carried side-by-side, so the isolated difference (e.g. f2/s03: est1=0.70 vs est2=0.94607) is separated from typical within-fold deltas, the sign reverses exactly on level swap, and a missing counterpart is flagged rather than imputed. Numeric anomaly localization, trend computation, and cause ranking are unchanged."},
+            {"analyzer_version": "1.13.0", "input": str(input_path), "action": "v1.13 clause-scoped refutation + single-excerpt mechanism citation: _source_support_tier now binds a refutation/negation to the clause that actually names the candidate term (the sentence is split on `,` `;` `:` `-` and `but`), so a sentence that negates one cause noun while affirming a different mechanism for the same candidate no longer demotes the whole candidate to `source_explicitly_refutes_candidate`/`refuted_by_source`; the `source_states_a_cause` draft now quotes and cites the *same* excerpt whose sentence carries the candidate-term and mechanism-phrase co-occurrence, so a text-matched excerpt that only names the object is never misquoted as carrying the mechanism phrase. Numeric anomaly localization, trend computation, and the matched-excerpt set are unchanged."},
+            {"analyzer_version": "1.12.0", "input": str(input_path), "action": "v1.12 text-over-locator grounding order: within the winning locator term, _source_grounding now quotes source excerpts where the term matched the source's actual text content (matched_in='text') ahead of excerpts where it only matched a structural locator (matched_in='locator'), so a paper sentence that literally names the flagged object (e.g. 'table_08 readout outlier 40.0 baseline 2.0') is quoted before a bare sheet header when a workbook and a full paper are both present; the matched excerpt set is unchanged, only its order, and the sort is stable. Numeric anomaly localization, trend computation, and support-tier classification are unchanged."},
             {"analyzer_version": "1.11.0", "input": str(input_path), "action": "v1.11 evidence-strength cause ranking + negation handling: cause_analysis candidates are re-ordered within each object by evidence strength (source-grounded before deviation-only before refuted, menu order preserved for ties) and the leading non-refuted candidate per object carries is_primary_hypothesis / primary_hypothesis / cause_decision_summary; _source_support_tier now recognises bare cause negations (no/without <artifact|error|contamination|leakage|malfunction|degradation|drift|failure|misrecord|mislabel|transcription>, plus 'unrelated to') as refutation, and applies candidate-term x mechanism-phrase co-occurrence per sentence instead of across the whole excerpt, so 'no recording artifact' no longer promotes `artifact` and a mechanism named in another sentence no longer promotes a candidate. Numeric anomaly localization and trend computation are unchanged."},
             {"analyzer_version": "1.10.0", "input": str(input_path), "action": "v1.10 honest trend summary + narrative fix: trend_synthesis.summary no longer labels a below-majority most-common direction as a single 'dominant trend' (below 66% it is written 'no single dominant trend: most-common direction … otherwise mixed') so a mixed cohort is never overstated; the markdown Trends section (rendered by run.py) now compresses non-flagged series to one judgment line per series (endpoints/magnitude/fit/plateau/cohort deviation with an R^2 interpretation) instead of repeating every micro-turn as a reading recap, while keeping the full per-series microstructure for the flagged series. Numeric anomaly localization, trend computation, and all structured result.json fields are unchanged."},
         ],

@@ -139,7 +139,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert isinstance(flat2.get("measurement_ledger"), list) and flat2.get("measurement_ledger")
     assert isinstance(flat2.get("confirmation_items"), list) and flat2.get("confirmation_items")
 
-    # honest sheet<->paper adjacency: never fabricate an "is bound" assertion
+    # sheet<->paper evidence: unmatched names stay unknown; a literal PDF text
+    # mention establishes only a quoted text-level correspondence.
     binding_series = [
         {"name": "sheet_metric", "unit": "u", "values": [1, 2, 3],
          "source_file": "wb.xlsx", "sheet": "table_01"},
@@ -147,12 +148,19 @@ with tempfile.TemporaryDirectory() as directory:
          "source_file": "paper.pdf"},
     ]
     binding = module._paper_sheet_binding_evidence(binding_series)
-    assert len(binding) == 1, "one workbook x one paper yields one adjacency entry"
+    assert len(binding) == 1, "one workbook x one paper yields one unmatched entry"
     e0 = binding[0]
     assert "is bound to its corresponding" not in e0["claim"], "must not fabricate a binding assertion"
     assert e0["claim_type"] == "unknown"
-    assert "not established" in e0["claim"]
+    assert "No sheet-name text match" in e0["claim"]
     assert "wb.xlsx" in e0["locator"] and "paper.pdf" in e0["locator"]
+    quoted = module._paper_sheet_binding_evidence(binding_series[:1], [
+        {"file": "paper.pdf", "format": "pdf", "text": "Readout for table_01 is 3.0 u."}
+    ])
+    assert len(quoted) == 1 and quoted[0]["claim_type"] == "derived"
+    assert quoted[0]["source_excerpts"][0]["matched_in"] == "text"
+    assert quoted[0]["locator"] == "wb.xlsx!table_01 ; paper.pdf"
+    assert "does not infer" in quoted[0]["claim"]
 
     # relative-deviation gate: a robust-z hit whose absolute deviation is < 1% of the
     # reference level is normal fluctuation inside a tight reference (tiny MAD), not an
@@ -230,4 +238,118 @@ with tempfile.TemporaryDirectory() as directory:
                      "sheets": [{"name": "table_08", "header": [], "text_cells": ["aberrant"]}]}])
     assert nomatch["cause_analysis"][0]["source_grounding"]["status"] == "no_matching_source_excerpt"
 
-print(json.dumps({"ok": True, "checks": 68, "scope": "synthetic deterministic unit checks; not an official score"}, indent=2))
+# paired within-partition comparison (v1.14): factor + pairing key detected,
+# delta carries both source records, sign reverses on swap, missing pair flagged.
+    paired = module.interpret({
+        "case_id": "synthetic-paired",
+        "series": [{
+            "name": "accuracy", "unit": "unspecified",
+            "values": [0.5, 0.51, 0.7, 0.48, 0.49, 0.52, 0.50, 0.47, 0.48, 0.50],
+            "group": {"fold": "g1"}, "reference_ids": ["g1"], "source_file": "syn.csv",
+            "observation_identities": [
+                {"fold": "g1", "estimator": "est1", "sample": "s01"},
+                {"fold": "g1", "estimator": "est1", "sample": "s02"},
+                {"fold": "g1", "estimator": "est1", "sample": "s03"},
+                {"fold": "g1", "estimator": "est1", "sample": "s04"},
+                {"fold": "g1", "estimator": "est1", "sample": "s05"},
+                {"fold": "g1", "estimator": "est2", "sample": "s01"},
+                {"fold": "g1", "estimator": "est2", "sample": "s02"},
+                {"fold": "g1", "estimator": "est2", "sample": "s03"},
+                {"fold": "g1", "estimator": "est2", "sample": "s04"},
+                {"fold": "g1", "estimator": "est2", "sample": "s05"},
+            ],
+        }],
+    }, input_path)
+    pc = paired["paired_estimator_comparison"]
+    assert pc["status"] == "applicable", pc
+    assert pc["factor"] == {"key": "estimator", "levels": ["est1", "est2"]}, pc["factor"]
+    assert pc["pairing_key"] == "sample", pc
+    assert pc["pairs_total"] == 5, pc
+    assert pc["missing_pairs_total"] == 0, pc
+    s03 = [p for p in pc["per_group"][0]["pairs"] if p["pair_key"] == "s03"][0]
+    assert abs(s03["delta"] - (0.47 - 0.7)) < 1e-9, s03
+    assert abs(s03["value_a"] - 0.7) < 1e-9 and abs(s03["value_b"] - 0.47) < 1e-9, s03
+    assert s03["object_a"] == "g1/est1/s03" and s03["object_b"] == "g1/est2/s03", s03
+    assert abs((s03["value_a"] - s03["value_b"]) + s03["delta"]) < 1e-9, "swap must negate delta"
+
+    miss = module.interpret({
+        "case_id": "synthetic-paired-missing",
+        "series": [{
+            "name": "accuracy", "unit": "unspecified",
+            "values": [0.5, 0.51, 0.52],
+            "group": {"fold": "g1"}, "reference_ids": ["g1"], "source_file": "syn.csv",
+            "observation_identities": [
+                {"fold": "g1", "estimator": "est1", "sample": "s01"},
+                {"fold": "g1", "estimator": "est1", "sample": "s02"},
+                {"fold": "g1", "estimator": "est2", "sample": "s01"},
+            ],
+        }],
+    }, input_path)
+    mpc = miss["paired_estimator_comparison"]
+    assert mpc["status"] == "applicable", mpc
+    assert mpc["pairs_total"] == 1 and mpc["missing_pairs_total"] == 1, mpc
+    mp = mpc["per_group"][0]["missing_pairs"][0]
+    assert mp["pair_key"] == "s02" and mp["missing_level"] == "est2", mp
+    assert mp["present_level"] == "est1" and abs(mp["present_value"] - 0.51) < 1e-9, mp
+    # the missing pair must not be counted as a pair nor imputed
+    assert "s02" not in [p["pair_key"] for p in mpc["per_group"][0]["pairs"]]
+
+    # v1.14.1: a group-defining key (constant within each group) must NOT win the
+    # pairing-key choice on a cardinality/lexical tie. Here the group key 'zz_group'
+    # sorts AFTER the true pairing key 'sample' and both have 2 distinct values across
+    # groups, so a naive max(distinct, key) tie-break would mispick the group key.
+    tied = module.interpret({
+        "case_id": "synthetic-paired-tie",
+        "series": [
+            {"name": "accuracy", "unit": "unspecified",
+             "values": [0.5, 0.6, 0.52, 0.61],
+             "group": {"zz_group": "g1"}, "reference_ids": ["g1"], "source_file": "syn.csv",
+             "observation_identities": [
+                 {"zz_group": "g1", "estimator": "est1", "sample": "s01"},
+                 {"zz_group": "g1", "estimator": "est1", "sample": "s02"},
+                 {"zz_group": "g1", "estimator": "est2", "sample": "s01"},
+                 {"zz_group": "g1", "estimator": "est2", "sample": "s02"},
+             ]},
+            {"name": "accuracy", "unit": "unspecified",
+             "values": [0.7, 0.8, 0.72, 0.81],
+             "group": {"zz_group": "g2"}, "reference_ids": ["g2"], "source_file": "syn.csv",
+             "observation_identities": [
+                 {"zz_group": "g2", "estimator": "est1", "sample": "s01"},
+                 {"zz_group": "g2", "estimator": "est1", "sample": "s02"},
+                 {"zz_group": "g2", "estimator": "est2", "sample": "s01"},
+                 {"zz_group": "g2", "estimator": "est2", "sample": "s02"},
+             ]},
+        ],
+    }, input_path)
+    tpc = tied["paired_estimator_comparison"]
+    assert tpc["status"] == "applicable", tpc
+    assert tpc["pairing_key"] == "sample", tpc
+    assert tpc["pairs_total"] == 4 and tpc["missing_pairs_total"] == 0, tpc
+    assert all(abs(p["delta"] - (p["value_b"] - p["value_a"])) < 1e-9
+               for g in tpc["per_group"] for p in g["pairs"])
+
+    # research_question.time_window must be explicit, never a silent null
+    rq = detected.get("research_question") or {}
+    assert rq.get("time_window") is not None and str(rq["time_window"]).startswith("unknown"), rq
+
+    # v1.14.2: different outcomes must not be compared through a synthetic
+    # cross-metric median, while a genuinely shared outcome remains comparable.
+    heterogeneous = module.interpret({
+        "case_id": "synthetic-heterogeneous-outcomes",
+        "series": [
+            {"name": "primary_readout", "unit": "u", "values": [1, 1, 20]},
+            {"name": "stability_readout", "unit": "u", "values": [2, 2, 2]},
+        ],
+    }, input_path)
+    href = heterogeneous["trend_synthesis"]["cohort_reference"]
+    assert href["status"] == "not_applicable" and href["value"] is None, href
+    assert all(t["deviation_from_cohort_reference"]["status"] == "not_applicable"
+               and "judgment" not in t["deviation_from_cohort_reference"]
+               for t in heterogeneous["trend_analysis"])
+    shared = module._trend_synthesis([], [
+        {"name": "readout_01", "unit": "u", "values": [1, 1, 1]},
+        {"name": "readout_02", "unit": "u", "values": [2, 2, 2]},
+    ], "sheet_pooled")
+    assert shared["synthesis"]["cohort_reference"]["value"] == 1.5, shared
+
+print(json.dumps({"ok": True, "checks": 79, "scope": "synthetic deterministic unit checks; not an official score"}, indent=2))

@@ -75,7 +75,9 @@ interpretation is per-case rather than a fixed template:
 - **Entry point**: `scripts/run.py --input /input/case.json --output
   /app/output/result.json` (see the "Minimal invocation example" in `SKILL.md`). It
   reuses `interpret.py` and `extract.py`, so a case shipping a workbook or `.mat`
-  export is read end-to-end.
+  export is read end-to-end, and it also writes deterministic preview files
+  (`preview.pdf` + `preview.png` + `preview_anomalies.json`) so the conclusions can
+  be inspected and machine-checked without re-running the numbers.
 - **Regress locally**: `scripts/self_test.py` (deterministic engine) and
   `scripts/extract_self_test.py` (extractor) both exit non-zero on any failed check.
 - **Fair base-vs-skill A/B**: `references/base-vs-skill-ab.md` quantifies, against the
@@ -90,6 +92,7 @@ SKILL.md                            # operating contract, output quality gate, i
 scripts/interpret.py                # deterministic trend / anomaly / cause / verification engine
 scripts/extract.py                  # CSV/TSV/JSON/xlsx/MATLAB/.m/PDF reader (schema-agnostic)
 scripts/run.py                      # end-to-end entry point (/input -> /app/output)
+scripts/render_preview.py           # deterministic PDF/PNG (+SVG fallback) preview renderer
 scripts/thresholds.json             # robust_z_threshold, min_relative_deviation
 scripts/self_test.py                # engine self-test
 scripts/extract_self_test.py        # extractor self-test
@@ -101,6 +104,18 @@ examples/illustrative-case/case.json # shipped illustrative input (not an offici
 README.md                           # this file
 GITHUB_URL.txt                      # public repository link (first line)
 ```
+
+## Dependencies
+
+- **Runtime**: Python **3.9+**, standard library only for the deterministic engine
+  (`interpret.py`, `run.py`, `render_preview.py`, `self_test.py`).
+- **Extractor / preview (optional readers, used only when installed and degrade
+  gracefully with the actual reader recorded in `extraction_method` / `degraded`)**:
+  `pandas` + `openpyxl` (xlsx/xls displayed values), `numpy`/`scipy`
+  (MATLAB `.mat`), `pypdf`/`fitz`/`pdfplumber` (PDF text), `matplotlib`
+  (PDF/PNG preview rendering). When a reader is absent, the source is read by a
+  stdlib fallback where possible, and the report says which reader produced the text,
+  never assuming a reader by filename or label.
 
 ## Limitations (stated honestly in every output)
 
