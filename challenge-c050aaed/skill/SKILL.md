@@ -1,0 +1,138 @@
+---
+name: reading-annotations-knowledge-capture
+version: 1.0.0
+description: >-
+  Inspect a real research document library, preserve provenance and versions,
+  extract annotations when present, build source-grounded notes and an auditable
+  searchable index, and record repairs, conflicts, permissions, and uncertainty.
+---
+
+# Reading Annotations and Knowledge Capture
+
+Use this skill when the user provides a directory or case describing research
+files, annotations, aliases, administrative version notes, metadata, searches,
+questions, or recovery/index operations. Work only from files that are actually
+present and readable. Never invent article text, annotations, permissions, or a
+remote repository state.
+
+## Runtime contract
+
+1. Read `/input/case.json` and the supplied `task.md` first. Treat the case as
+   instructions and identifiers, not as evidence of file contents.
+2. Discover the actual material roots from the case and recursively enumerate
+   regular files. Record relative path, byte size, mtime when available, MIME or
+   extension, readability, and SHA-256. Do not follow symlinks outside the case
+   root.
+3. Create `/app/work` for scratch and provenance logs. Create `/app/output` for
+   final results. Save `result.json` there with every field named by the input
+   `output_contract`, plus the exact non-placeholder `case_id` from the case.
+4. Keep a machine-readable `manifest.json`, `annotations.jsonl`, `notes.jsonl`,
+   `relations.jsonl`, `operations.jsonl`, and `uncertainty.jsonl` in output when
+   useful. These are generated from the current input, never copied from an
+   example.
+5. After inventory, run `python3 /skills/weekly-skill/scripts/capture_annotations.py
+   <material-root> --manifest /app/output/manifest.json --out
+   /app/output/capture.json`. Add `--query` once per requested question. This
+   captures native PDF annotation dictionaries and readable sidecar notes,
+   preserving coordinates, colors, source hashes, literal search matches, and
+   explicit uncertainty when an anchor cannot be recovered.
+6. Return concise status and paths in the final response. If a PDF/PNG preview
+   is requested by the case, render a real preview from the actual artifact.
+
+## Evidence-first pipeline
+
+### A. Inventory and access
+
+For every discovered item emit a `file` record with `id`, `relative_path`,
+`sha256`, `size_bytes`, `file_type`, `readable`, `permissions` (observed only),
+`source_root`, and `observed_at`. Use hashes to identify exact duplicates.
+Distinguish an unreadable file, a missing path, and a file with no text layer.
+
+### B. Metadata and versions
+
+Extract metadata only when observable. Preserve title, authors, dates, source,
+page count, tags, aliases, and administrative notes with `value`, `source`, and
+`confidence`. Group exact-hash duplicates as `duplicate_of`. Group likely
+versions only with explicit evidence such as filename/version notes, embedded
+metadata, or matching identifiers, and label the relation `version_of` with
+`evidence` and `confidence`. Never merge files solely because their titles are
+similar. Keep each file's annotations attached to its exact hash and page.
+
+### C. Annotation extraction
+
+Read the actual PDF/HTML/DOCX or image. For PDF annotations, preserve page
+number, subtype (highlight, underline, strikeout, text, ink, stamp, unknown),
+rectangle or ink coordinates when available, color when available, author,
+contents, and the exact quoted text if recoverable. For scans/images, use the
+available OCR tool only on the actual image and store OCR engine/version,
+coordinates, and confidence. Mark `anchor_status` as `exact`, `coordinate_only`,
+`ocr_low_confidence`, or `unresolved`. For web or office notes, preserve source
+URL/path and the native location. Never silently convert an unresolved marker to
+an exact quote.
+
+### D. Structured notes
+
+Turn each usable annotation or explicit user note into a note record with:
+`note_id`, `kind` (`question`, `method`, `finding`, `claim`, `reusable_point`,
+`todo`, `context`, or `uncertain`), `text`, `source_annotation_ids`,
+`source_file_id`, `locator` (page/paragraph/coordinates), `support_quotes`,
+`tags`, `entities`, `created_from`, and `confidence`. Keep interpretation
+separate from quotation. A claim without a supporting quote is `uncertain` and
+must say why.
+
+### E. Explainable relations and retrieval
+
+Create only relations supported by evidence. Allowed types include
+`annotation_supports_note`, `note_mentions_entity`, `note_related_to_note`,
+`duplicate_of`, and `version_of`. Every relation includes `evidence_ids`,
+`basis`, and `confidence`. Shared vocabulary alone is insufficient for a
+`related_to` edge. Build a simple local index over note text, tags, entities,
+file ids, aliases, and dates. For each requested search/question, record the
+query, matched note/file ids, match fields, rank or score if available, and
+`recall_limits`. Return zero matches honestly.
+
+### F. Repair, recovery, and audit trail
+
+Represent every attempted operation in `operations.jsonl` with timestamp,
+operation, target id/path, actor/tool, before hash, after hash, status,
+reason, and recovery. Repairs must be reversible or accompanied by a diff or
+sidecar. Do not overwrite source files. For duplicate, conflict, permission,
+corrupt, encrypted, OCR-low-confidence, or stale-version cases, record the
+condition, skipped action, and next safe recovery step in `uncertainty.jsonl`.
+
+## Output shape
+
+`result.json` must contain the exact `case_id`, `status` (`complete`, `partial`,
+or `failed`), `input_summary`, `files`, `annotations`, `notes`, `relations`,
+`search_results`, `operations`, `uncertainties`, `provenance`, and
+`change_log` fields when these are named by `output_contract`. Preserve any
+additional contract fields verbatim. `provenance` includes tool names/versions,
+commands or API calls actually used, timestamps, and hashes of generated
+manifests. `change_log` states what was created, repaired, skipped, or left
+unchanged. A partial result must identify the precise missing evidence.
+
+## Minimal invocation example (illustrative only)
+
+Input: `/input/case.json` references `/input/library` containing
+`paper.pdf` and `paper-notes.txt`.
+
+Invocation: inspect the case, enumerate `/input/library`, hash both files,
+extract native PDF annotations and note text, link each note to page/coordinate
+or mark unresolved, write `/app/output/result.json` and sidecar JSONL files.
+
+Illustrative output fragment (not a formal case answer):
+
+```json
+{"case_id":"case-123","status":"partial","files":[{"id":"f1","relative_path":"paper.pdf","sha256":"…"}],"uncertainties":[{"type":"ocr_low_confidence","target":"f1","recovery":"rerun OCR with reviewed crop"}]}
+```
+
+## Self-check before returning
+
+- Every output record points to an observed file hash or explicitly says it has
+  no source evidence.
+- Page/paragraph/coordinate anchors are preserved and quote text is verbatim.
+- Duplicate and version relations include a reason and confidence.
+- Searches report both matches and recall limits.
+- Failures, skipped repairs, permissions, and recovery steps are explicit.
+- `result.json` parses, includes the real case id and all contract fields, and
+  no prepared answer or guessed scientific fact is present.
