@@ -84,6 +84,13 @@ interpretation is per-case rather than a fixed template:
   three local same-structure cases, a naive single-peak pooled robust-z vs this Skill on
   spike recall / whole-class false positives / rework items. Both arm definitions and
   the self-contained recompute recipe live in that file (shipped scripts only).
+- **Reusable scoring rubric**: `references/scoring-rubric.md` grades the five segments
+  (trend / anomaly / cause / verification / next-experiment) against the same pinned
+  numbers the engine uses, so a third party can score an interpretation without
+  re-deriving the method.
+- **Reusable review checklist**: `references/verification-checklist-template.md` is a
+  fill-in-per-case checklist that turns "can a second person re-verify the conclusions"
+  into a mechanical, repeatable task (one row per executable `result.json` field).
 
 ## Files
 
@@ -100,6 +107,8 @@ references/output-schema.md         # result.json + interpretation.md field refe
 references/cause-hypotheses.md      # ranked cause-hypothesis menus per morphology
 references/worked-example.md        # annotated end-to-end walkthrough (illustrative, engine-generated)
 references/base-vs-skill-ab.md      # digital naive-vs-skill A/B (recall / false positives / rework)
+references/scoring-rubric.md        # five-segment scoring table + gold-standard calibration
+references/verification-checklist-template.md # reusable per-case review checklist
 examples/illustrative-case/case.json # shipped illustrative input (not an official case)
 README.md                           # this file
 GITHUB_URL.txt                      # public repository link (first line)

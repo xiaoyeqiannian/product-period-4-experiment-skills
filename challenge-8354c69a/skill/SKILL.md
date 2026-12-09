@@ -51,7 +51,7 @@ Preserve all original contract fields and add these when absent:
 
 ## Output quality gate
 
-Before returning, verify that every outcome and available control is covered, every anomaly has a reproducible rule, every cause has both support and a discriminating test, every recommendation has a falsification criterion, every number has a unit and locator, and every uncertainty is labeled. Confirm JSON parses, all contract fields are present, `case_id` is real, and no fabricated data, citation, replicate, approval, score, or completed laboratory action appears.
+Before returning, verify that every outcome and available control is covered, every anomaly has a reproducible rule, every cause has both support and a discriminating test, every recommendation has a falsification criterion, every number has a unit and locator, and every uncertainty is labeled. Confirm JSON parses, all contract fields are present, `case_id` is real, and no fabricated data, citation, replicate, approval, score, or completed laboratory action appears. Score the result against `references/scoring-rubric.md` (which pins the same thresholds the engine reads from `scripts/thresholds.json`) and fill `references/verification-checklist-template.md` so every conclusion can be re-verified by a second person; both are reusable, independent assets, not prose in this document.
 
 ## End-to-end analyzer and extractor
 

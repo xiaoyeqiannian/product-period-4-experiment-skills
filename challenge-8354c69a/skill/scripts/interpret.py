@@ -9,7 +9,7 @@ import statistics
 from collections import Counter
 from pathlib import Path
 
-VERSION = "1.16.0"
+VERSION = "1.16.3"
 DEFAULT_THRESHOLD_CONFIG = {"robust_z_threshold": 3.5, "min_relative_deviation": 0.01}
 
 
@@ -736,7 +736,7 @@ def _cause_menu(morphology):
             {
                 "candidate": "data_leakage_or_split_artifact",
                 "category": "computational / data handling",
-                "support_signature": "A within-fold accuracy drop is most often a split/leakage artifact (train/test overlap, or a class imbalance specific to that fold).",
+                "support_signature": "A within-fold accuracy drop is compatible with a split/leakage artifact (train/test overlap, or a class imbalance specific to that fold), but the grouped outcome alone does not rank this mechanism above fold difficulty or estimator configuration.",
                 "counterevidence": "The engine reads only the grouped outcome, not the split definition, feature matrix, or per-fold class counts.",
                 "confounders": ["fold intrinsic difficulty", "estimator configuration", "label error"],
                 "causation_risk": "A within-fold drop is association, not causation; a legitimately harder fold and a leakage artifact produce the same single-fold drop.",
@@ -779,7 +779,7 @@ def _cause_menu(morphology):
                 "candidate": "per_sheet_condition_or_timepoint_effect",
                 "category": "process / condition",
                 "support_signature": "When sheets encode different conditions or timepoints, a deviation confined to one sheet is the expected signature of a condition/timepoint effect rather than a global shift.",
-                "counterevidence": "The engine reads the sheet readout but not the sheet's condition/timepoint label from the paper.",
+                "counterevidence": "The available sheet and paper excerpts may confirm the deviation, but they do not establish a condition/timepoint cause unless an object's own source excerpt explicitly states and binds that mechanism.",
                 "confounders": ["sheet recording error", "instrument run drift", "sample/batch effect"],
                 "causation_risk": "A per-sheet deviation is association; the sheet's condition label must bind it to a stated cause before it becomes causal.",
                 "exclusion_evidence": "Not ruled in or out yet: bind the flagged sheet to its condition/timepoint via the paper figure/table and sheet header before asserting a cause.",
@@ -1197,7 +1197,55 @@ def _cause_draft(locator, numeric_support, grounding, support_tier, deviation_st
     return f"{body} {confirm}"
 
 
-def _cause_analysis(assessments, findings, morphology, source_evidence=None):
+def _paired_level_isolation(paired, locator, obs, center, mad):
+    """Detect whether a flagged fold-grouped object is a single-level deviation.
+
+    When the paired estimator comparison located the object's two factor levels on
+    the same pairing key within the same group, compare the sibling (non-flagged)
+    level against the group reference. If the sibling stays inside
+    |robust_z| < ROBUST_Z_THRESHOLD while the flagged value is deviant, the
+    deviation is isolated to one factor level — derived evidence that a
+    level-specific candidate (estimator configuration/seed) is more consistent
+    than a fold-wide (leakage / fold difficulty) or data-level (labeling) candidate,
+    all of which would shift both levels. Returns None when no matching pair is
+    found or the comparison is not applicable; the ordering is never used to raise
+    a confidence above "unknown".
+    """
+    if not paired or paired.get("status") != "applicable":
+        return None
+    for g in paired.get("per_group") or []:
+        for p in g.get("pairs") or []:
+            if p.get("object_a") != locator and p.get("object_b") != locator:
+                continue
+            if p.get("object_a") == locator:
+                flagged_level, sibling_level = p.get("level_a"), p.get("level_b")
+                sibling_value = p.get("value_b")
+            else:
+                flagged_level, sibling_level = p.get("level_b"), p.get("level_a")
+                sibling_value = p.get("value_a")
+            if (not finite_number(sibling_value) or not finite_number(center)
+                    or not finite_number(mad) or mad == 0):
+                return None
+            sibling_z = 0.6745 * (sibling_value - center) / mad
+            flag_z = 0.6745 * (obs - center) / mad if finite_number(obs) else None
+            isolated = abs(sibling_z) < ROBUST_Z_THRESHOLD
+            return {
+                "status": "single_level_deviation" if isolated else "both_levels_deviant_or_unclear",
+                "isolated": isolated,
+                "flagged_level": flagged_level,
+                "sibling_level": sibling_level,
+                "sibling_value": sibling_value,
+                "sibling_robust_z": sibling_z,
+                "flagged_robust_z": flag_z,
+                "reference_median": center,
+                "reference_MAD": mad,
+                "pair_key": p.get("pair_key"),
+                "group": g.get("group"),
+            }
+    return None
+
+
+def _cause_analysis(assessments, findings, morphology, source_evidence=None, paired=None):
     """Emit a ranked, morphology-appropriate cause-hypothesis menu per flagged object.
 
     The deterministic engine observes numeric deviations, so it lists the
@@ -1233,6 +1281,20 @@ def _cause_analysis(assessments, findings, morphology, source_evidence=None):
             if center not in (None, 0) and center != 0 and finite_number(obs) and finite_number(center):
                 fold = round(obs / center, 3)
             locator = f.get("anomaly_id") or f"{sname}[{idx}]"
+            iso = _paired_level_isolation(paired, locator, obs, center, mad)
+            iso_note = None
+            if iso and iso["isolated"]:
+                iso_note = (
+                    f" Paired within-group comparison isolates the deviation to one factor "
+                    f"level: on pairing key {iso.get('pair_key')} in group {iso.get('group')}, "
+                    f"the sibling level {iso.get('sibling_level')}={iso['sibling_value']} stays "
+                    f"within {abs(iso['sibling_robust_z']):.2f} robust-z of the reference median "
+                    f"{center} while {iso.get('flagged_level')}={obs} is deviant. A fold-wide "
+                    f"(leakage / fold difficulty) or data-level (labeling) cause would shift both "
+                    f"levels; this single-level signature is most consistent with a level-specific "
+                    f"(estimator configuration/seed) cause, which is therefore ordered ahead "
+                    f"(confidence remains unknown)."
+                )
             grounding = _source_grounding(source_evidence, _grounding_terms(a, sname))
             rz_txt = f"robust_z {rz}" if isinstance(rz, (int, float)) else "robust_z undefined (constant reference)"
             numeric_support = (
@@ -1266,7 +1328,8 @@ def _cause_analysis(assessments, findings, morphology, source_evidence=None):
                     "morphology": morphology,
                     "candidate": item["candidate"],
                     "category": item["category"],
-                    "support": numeric_support + " " + item["support_signature"],
+                    "support": numeric_support + " " + item["support_signature"] + (iso_note or ""),
+                    "paired_level_isolation": iso,
                     "counterevidence": counterevidence,
                     "confounders": item["confounders"],
                     "causation_risk": item["causation_risk"],
@@ -1298,13 +1361,25 @@ def _cause_analysis(assessments, findings, morphology, source_evidence=None):
     def _strength_of(c):
         return _strength.get(c.get("support_tier"), 2)
 
+    # A candidate is level-specific only if it predicts a shift confined to one
+    # factor level. When the paired comparison isolates the deviation to one level,
+    # the level-specific candidate is ordered ahead of fold-wide / data-level
+    # candidates at the same evidence tier (both keep confidence "unknown").
+    _LEVEL_SPECIFIC_CANDIDATES = {"estimator_configuration_difference"}
+
+    def _paired_priority(c):
+        iso = c.get("paired_level_isolation")
+        if iso and iso.get("isolated") and c.get("candidate") in _LEVEL_SPECIFIC_CANDIDATES:
+            return 1
+        return 0
+
     _grouped = {}
     for c in causes:
         _grouped.setdefault(c["object"], []).append(c)
     ranked = []
     rank = 0
     for entries in _grouped.values():
-        ordered = sorted(entries, key=lambda c: (-_strength_of(c), c["rank"]))
+        ordered = sorted(entries, key=lambda c: (-_strength_of(c), -_paired_priority(c), c["rank"]))
         primary = next((c for c in ordered if _strength_of(c) > 0), None)
         for c in ordered:
             rank += 1
@@ -2042,7 +2117,7 @@ def interpret(case, input_path, source_evidence=None):
         "narrative_grounding": {
             "status": "source_grounded_drafts",
             "morphology": morphology,
-            "cause_analysis": "candidate-specific source grounding: a candidate is promoted only when the quoted source supports that hypothesis, explicitly refuted candidates are demoted, and unbound mechanism phrases leave confidence unknown",
+            "cause_analysis": "candidate-specific source grounding: a candidate is promoted only when the quoted source supports that hypothesis, explicitly refuted candidates are demoted, and unbound mechanism phrases leave confidence unknown; a single-level paired-estimator deviation additionally orders the level-specific candidate ahead of fold-wide/data-level candidates without raising confidence",
             "trend_synthesis": "per-series trends carry a generated analysis (direction, endpoint magnitude, segment/turn counts, plateau verdict, OLS slope+R^2) and a deviation_from_cohort_reference judged against a computed cohort median; trend_synthesis aggregates direction counts and dominant drift per case",
             "verification_plan": "deterministic recompute (V0) + per-object raw-value/provenance confirmation, each with source_grounding and a source_grounded_draft naming the object's own source file/locator and matched excerpt",
             "next_experiments": "morphology-appropriate re-measurement/re-run proposal with per-object target_grounding and a source_grounded_draft naming each flagged object's source and verbatim excerpt; resources/approvals stay unknown unless the source proves them",
@@ -2058,7 +2133,7 @@ def interpret(case, input_path, source_evidence=None):
         "paired_estimator_comparison": paired_estimator_comparison,
         "anomalies": findings,
         "anomaly_assessments": assessments,
-        "cause_analysis": _cause_analysis(assessments, findings, morphology, source_evidence),
+        "cause_analysis": _cause_analysis(assessments, findings, morphology, source_evidence, paired_estimator_comparison),
         "verification_plan": _verification_plan(assessments, findings, input_path, morphology, source_evidence),
         "next_experiments": _next_experiments(assessments, findings, morphology, source_context, source_evidence),
         "evidence": [
@@ -2068,6 +2143,7 @@ def interpret(case, input_path, source_evidence=None):
             {"claim": "Each flagged object receives a ranked morphology-appropriate cause-hypothesis menu; every candidate is a hypothesis until the source confirms it.", "locator": "cause_analysis", "claim_type": "derived", "calculation": CAUSE_MENU_RULE},
             {"claim": "Each cause candidate is paired with verbatim source excerpts (file locator + quoted text) matched to the object's sheet/group/source-file terms; a no-match is stated honestly.", "locator": "cause_analysis[].source_grounding", "claim_type": "derived", "calculation": SOURCE_GROUNDING_RULE},
             {"claim": "A two-level categorical factor is compared within each partition on the same pairing key; every delta carries both source records, swaps of the two levels reverse the sign, and a missing counterpart is flagged rather than imputed.", "locator": "paired_estimator_comparison", "claim_type": "derived", "calculation": PAIRED_COMPARISON_RULE},
+            {"claim": "When a flagged fold-grouped object's sibling factor level stays inside |robust_z| < 3.5 on the same pairing key, the deviation is recorded as a single-level deviation and the level-specific cause candidate is ordered ahead of fold-wide and data-level candidates (confidence remains unknown).", "locator": "cause_analysis[].paired_level_isolation", "claim_type": "derived", "calculation": "sibling_robust_z = 0.6745*(sibling - median_group_reference)/MAD(group_reference); isolated when |sibling_robust_z| < 3.5 and |flagged robust_z| >= 3.5"},
         ],
         "uncertainty": [{"item": a["series"], "reason": a["reason"]} for a in unassessable] + [
             {"item": c["series"], "reason": "value at or above saturation_limit is censored/over_range", "observation_index": c["entry"]["observation_index"]} for c in censored_entries
@@ -2085,7 +2161,10 @@ def interpret(case, input_path, source_evidence=None):
             "owner": "instrument operator / data steward", "stop_condition": "Do not interpret a censored value as a genuine anomaly.",
         } for c in censored_entries],
         "change_record": [
-{"analyzer_version": "1.16.0", "input": str(input_path), "action": "v1.16 merges two independently verified sibling fixes onto 1.14.1: (a) comparable-outcome cohort synthesis — a cohort median and per-series percentage deviations are emitted only for one shared normalized outcome/unit or for a structurally verified shared-trace/pooled-sheet cohort, and heterogeneous outcomes report not_applicable rather than inventing a cross-metric median; (b) bounded sheet/paper text-level correspondence — when extracted PDF text or a caption literally names a workbook sheet, evidence records that exact source-quoted correspondence with both locators (no table/figure-number or causal inference), and unmatched sheets remain explicitly unknown. Numeric anomaly localization, trend computation, and cause ranking are unchanged."},
+            {"analyzer_version": "1.16.3", "input": str(input_path), "action": "v1.16.3 ecosystem-only additive release: adds references/scoring-rubric.md (five-segment scoring table + gold-standard calibration pinned to thresholds.json robust_z_threshold=3.5 / min_relative_deviation=0.01 and output-schema fields) and references/verification-checklist-template.md (reusable per-case review checklist), both indexed from README.md and SKILL.md. No engine-logic change: anomaly localization, trend computation, cause ordering, source grounding, evidence tiers, and confidence semantics are byte-for-byte identical to v1.16.2."},
+            {"analyzer_version": "1.16.2", "input": str(input_path), "action": "v1.16.2 paired-level-isolation cause ordering: when the paired_estimator_comparison locates a flagged fold-grouped object on a pairing key whose sibling factor level stays inside |robust_z| < 3.5 of the group reference (a single-level deviation), cause_analysis attaches paired_level_isolation evidence and orders the level-specific candidate (estimator_configuration_difference) ahead of fold-wide (data_leakage_or_split_artifact / fold_intrinsic_difficulty) and data-level (labeling_or_preprocessing_error) candidates, which would shift both levels; when the sibling also deviates or no pair matches, the data-handling-first order is unchanged. Confidence stays 'unknown' in both cases. Numeric anomaly localization, trend computation, source grounding, and evidence tiers are unchanged, and the reordering only ever moves candidates within one flagged object."},
+            {"analyzer_version": "1.16.1", "input": str(input_path), "action": "v1.16.1 cause-narrative grounding: the fold-grouped leakage hypothesis no longer asserts an unsupported 'most often' frequency ranking, and sheet-pooled counterevidence no longer claims the paper was unread when excerpts are present. Both now state the actual evidence boundary. Numeric anomaly localization, trend computation, source grounding, evidence tiers, confidence, and cause ranking are unchanged."},
+            {"analyzer_version": "1.16.0", "input": str(input_path), "action": "v1.16 merges two independently verified sibling fixes onto 1.14.1: (a) comparable-outcome cohort synthesis — a cohort median and per-series percentage deviations are emitted only for one shared normalized outcome/unit or for a structurally verified shared-trace/pooled-sheet cohort, and heterogeneous outcomes report not_applicable rather than inventing a cross-metric median; (b) bounded sheet/paper text-level correspondence — when extracted PDF text or a caption literally names a workbook sheet, evidence records that exact source-quoted correspondence with both locators (no table/figure-number or causal inference), and unmatched sheets remain explicitly unknown. Numeric anomaly localization, trend computation, and cause ranking are unchanged."},
             {"analyzer_version": "1.14.1", "input": str(input_path), "action": "v1.14.1 robustness + honesty: (a) paired estimator comparison now excludes group-defining keys (constant within each group) from pairing-key candidates, so a cardinality/lexical tie between a fold-like group key and the true sample pairing key can never mispick the group key (a within-group-varying key is preferred); (b) research_question.time_window is an explicit 'unknown (no time axis is stated in the input series/material files)' instead of a silent null. Numeric anomaly localization, trend computation, and cause ranking are unchanged."},
             {"analyzer_version": "1.14.0", "input": str(input_path), "action": "v1.14 paired within-partition estimator comparison: interpret now emits paired_estimator_comparison — when the extractor preserved per-row identities with a binary factor (e.g. estimator est1/est2) and a pairing key (e.g. sample), the two levels are compared on the same pair within each group (delta = value[level_b] - value[level_a]) with both source records carried side-by-side, so the isolated difference (e.g. f2/s03: est1=0.70 vs est2=0.94607) is separated from typical within-fold deltas, the sign reverses exactly on level swap, and a missing counterpart is flagged rather than imputed. Numeric anomaly localization, trend computation, and cause ranking are unchanged."},
             {"analyzer_version": "1.13.0", "input": str(input_path), "action": "v1.13 clause-scoped refutation + single-excerpt mechanism citation: _source_support_tier now binds a refutation/negation to the clause that actually names the candidate term (the sentence is split on `,` `;` `:` `-` and `but`), so a sentence that negates one cause noun while affirming a different mechanism for the same candidate no longer demotes the whole candidate to `source_explicitly_refutes_candidate`/`refuted_by_source`; the `source_states_a_cause` draft now quotes and cites the *same* excerpt whose sentence carries the candidate-term and mechanism-phrase co-occurrence, so a text-matched excerpt that only names the object is never misquoted as carrying the mechanism phrase. Numeric anomaly localization, trend computation, and the matched-excerpt set are unchanged."},
