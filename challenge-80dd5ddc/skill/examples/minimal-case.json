@@ -1,0 +1,12 @@
+{
+  "case_id": "DEMO-MULTI",
+  "questions": [
+    {"id": "revision", "question": "Which revision reports the incubation temperature?"},
+    {"id": "missing", "question": "What sequencing depth was used?"}
+  ],
+  "materials_root": "materials",
+  "output_contract": [
+    "status", "answer", "answers", "evidence", "inventory", "versions",
+    "operations", "failures", "uncertainty", "reproducibility", "sources", "change_records"
+  ]
+}

@@ -12,7 +12,7 @@ from collections import defaultdict
 from pathlib import Path
 
 FIELDS = ["status", "answer", "evidence", "inventory", "versions", "operations", "failures", "uncertainty", "reproducibility", "sources", "change_records"]
-STOP = {"about", "after", "does", "from", "have", "into", "library", "reports", "support", "that", "the", "this", "under", "used", "what", "when", "which", "with", "your", "current", "revision", "value"}
+STOP = {"about", "after", "does", "from", "have", "into", "is", "library", "reports", "support", "that", "the", "this", "under", "used", "what", "when", "which", "with", "your", "current", "revision", "value"}
 
 
 def sha256(path):
@@ -178,11 +178,80 @@ def preview(path, inventory):
 
 def write_csv(path, rows):
     import csv
-    fields = ["path", "type", "bytes", "sha256", "readable", "location", "duplicate_of", "supersedes"]
+    fields = ["path", "type", "bytes", "permissions", "sha256", "readable", "location", "source", "duplicate_of", "supersedes"]
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
+
+
+def case_questions(case):
+    raw = next((case[key] for key in ("questions", "queries", "searches") if case.get(key)), None)
+    if raw is None:
+        raw = case.get("question") or case.get("task") or case.get("query") or ""
+    if not isinstance(raw, list):
+        raw = [raw]
+    questions = []
+    for index, item in enumerate(raw, 1):
+        if isinstance(item, dict):
+            text = item.get("question") or item.get("query") or item.get("text") or item.get("task") or ""
+            identifier = str(item.get("id") or item.get("question_id") or f"Q{index}")
+        else:
+            text, identifier = str(item), f"Q{index}"
+        if str(text).strip():
+            questions.append({"id": identifier, "question": str(text)})
+    return questions or [{"id": "Q1", "question": ""}]
+
+
+def answer_question(item, extracted, by_path, canonical_paths, superseded_paths, evidence_offset):
+    ranked = rank(item["question"], extracted)
+    unique_ranked = [row for row in ranked if row["path"] == canonical_paths.get(by_path[row["path"]]["sha256"], row["path"])]
+    terms = query_terms(item["question"])
+    question = item["question"].lower()
+    def relevance(row):
+        lower = row["text"].lower()
+        return sum(4 for term in terms if term in lower) + (20 if question in lower else 0)
+    best_score = max((relevance(row) for row in unique_ranked), default=0)
+    top = [row for row in unique_ranked if relevance(row) == best_score][:8]
+    current = [row for row in top if row["path"] not in superseded_paths]
+    if current:
+        top = current
+    chosen, uncertainty = top, "insufficient"
+    top_paths = {row["path"] for row in top}
+    supersedes = [row for row in extracted if row["path"] in top_paths and re.search(r"\bsupersede[sd]?\b", row["text"], re.I)]
+    values = numeric_answers(top)
+    explicit_no_relation = any(re.search(r"no supersession|not superseded", row["text"], re.I) for row in top)
+    absence = any(re.search(r"\bunavailable\b|\bnot stated\b|\bmissing\b|\bno text layer\b|\bno\b.{0,80}\b(?:stated|available)\b|\bUNREADABLE\b", row["text"], re.I) for row in top)
+    if absence:
+        uncertainty = "insufficient"
+    elif supersedes:
+        source = supersedes[0]["path"]
+        headings = [row for row in extracted if row["path"] == source and row["text"].lstrip().startswith("#")]
+        chosen = headings + [row for row in supersedes if row["path"] == source] + [row for row in top if row["path"] == source]
+        uncertainty = "supported"
+    elif len(values) > 1 and (explicit_no_relation or len({row["path"] for row in top}) > 1):
+        uncertainty, chosen = "conflicting", top
+    elif top:
+        uncertainty = "supported"
+    evidence = []
+    for index, row in enumerate(chosen, evidence_offset + 1):
+        line_range = f"lines {row['line_start']}" if row["line_start"] == row["line_end"] else f"lines {row['line_start']}-{row['line_end']}"
+        location = f"paragraph {row['paragraph']}; {line_range}"
+        if row["is_pdf"]:
+            location = f"page {row['page']}; " + location
+        evidence.append({"id": f"E{index}", "question_id": item["id"], "path": row["path"], "sha256": by_path[row["path"]]["sha256"], "location": location, "excerpt": row["text"], "version_sha256": by_path[row["path"]]["sha256"]})
+    first = evidence_offset + 1
+    if not top:
+        answer = "No supported answer was found in the readable materials. The inventory and failures list identify the missing or unreadable evidence."
+    elif uncertainty == "conflicting":
+        citations = " ".join(f"{row['text']} [E{i}]" for i, row in enumerate(chosen[:4], first))
+        answer = "The sources conflict and no authoritative preference is established: " + citations
+    elif uncertainty == "insufficient":
+        answer = "Insufficient evidence. " + " ".join(f"{row['text']} [E{i}]" for i, row in enumerate(chosen[:3], first)) + " Missing: a readable source explicitly answering the question."
+    else:
+        answer = " ".join(f"{row['text']} [E{i}]" for i, row in enumerate(chosen[:3], first))
+    ids = [row["id"] for row in evidence]
+    return {"question_id": item["id"], "question": item["question"], "answer": answer, "uncertainty": uncertainty, "evidence_ids": ids}, evidence
 
 
 def main():
@@ -196,10 +265,11 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     case = json.loads(case_path.read_text(encoding="utf-8"))
     root = Path(args.materials).resolve() if args.materials else (case_path.parent / case.get("materials_root", "materials")).resolve()
-    question = str(case.get("question") or case.get("task") or case.get("query") or case.get("questions") or "")
-    if isinstance(case.get("questions"), list):
-        question = "\n".join(map(str, case["questions"]))
-    contract = list(dict.fromkeys(case.get("output_contract", FIELDS) + ["case_id"]))
+    questions = case_questions(case)
+    raw_contract = case.get("output_contract", FIELDS)
+    if isinstance(raw_contract, dict):
+        raw_contract = list(raw_contract)
+    contract = list(dict.fromkeys(list(raw_contract) + ["case_id"]))
     inventory, extracted, failures, operations = [], [], [], []
     if not root.is_dir():
         failures.append({"type": "missing-directory", "path": str(root), "recovery": "Provide the declared materials directory and rerun."})
@@ -247,6 +317,16 @@ def main():
             if newer and older and newer != older:
                 explicit_supersedes[newer] = older
     canonical_paths = {digest: min(paths, key=lambda name: (len(name), name)) for digest, paths in groups.items()}
+    document_revisions = {}
+    for row in extracted:
+        if row["path"] not in document_revisions:
+            match = re.search(r"\brevision\s+(\d+)\b", row["text"], re.I)
+            if match:
+                document_revisions[row["path"]] = match.group(1)
+    superseded_paths = set(explicit_supersedes.values())
+    for row in extracted:
+        for match in re.finditer(r"\b(?:revision\s+\d+|this\s+revision)\s+supersedes\s+revision\s+(\d+)\b", row["text"], re.I):
+            superseded_paths.update(path for path, revision in document_revisions.items() if revision == match.group(1))
     versions = []
     for name, row in sorted(by_path.items()):
         if name != canonical_paths[row["sha256"]]:
@@ -261,44 +341,24 @@ def main():
             for name in sorted(paths):
                 if name != canonical:
                     versions.append({"path": name, "duplicate": True, "duplicate_of": canonical, "sha256": digest, "resolution": "Same bytes; retained in inventory and deduplicated for ranking."})
-    ranked = rank(question, extracted)
-    unique_ranked = [row for row in ranked if row["path"] == canonical_paths.get(by_path[row["path"]]["sha256"], row["path"])]
-    top = unique_ranked[:8]
-    chosen, uncertainty = top, "insufficient"
-    supersedes = [row for row in top if re.search(r"\bsupersede[sd]?\b", row["text"], re.I)]
-    values = numeric_answers(top)
-    explicit_no_relation = any(re.search(r"no supersession|not superseded", row["text"], re.I) for row in top)
-    absence = any(re.search(r"\bunavailable\b|\bnot stated\b|\bmissing\b|\bno text layer\b|\bno\b.{0,80}\b(?:stated|available)\b|\bUNREADABLE\b", row["text"], re.I) for row in top)
-    if absence:
+    responses, evidence = [], []
+    for item in questions:
+        response, rows = answer_question(item, extracted, by_path, canonical_paths, superseded_paths, len(evidence))
+        response["evidence_ids"] = [row["id"] for row in rows]
+        responses.append(response)
+        evidence.extend(rows)
+    if any(row["uncertainty"] == "insufficient" for row in responses):
         uncertainty = "insufficient"
-    elif supersedes:
-        source = supersedes[0]["path"]
-        chosen, uncertainty = [row for row in top if row["path"] == source], "supported"
-    elif len(values) > 1 and (explicit_no_relation or len({row["path"] for row in top}) > 1):
-        uncertainty, chosen = "conflicting", top
-    elif top:
-        uncertainty = "supported"
-    evidence = []
-    for index, row in enumerate(chosen, 1):
-        line_range = f"lines {row['line_start']}" if row["line_start"] == row["line_end"] else f"lines {row['line_start']}-{row['line_end']}"
-        location = f"paragraph {row['paragraph']}; {line_range}"
-        if row["is_pdf"]:
-            location = f"page {row['page']}; " + location
-        evidence.append({"id": f"E{index}", "path": row["path"], "sha256": by_path[row["path"]]["sha256"], "location": location, "excerpt": row["text"], "version_sha256": by_path[row["path"]]["sha256"]})
-    if not top:
-        answer = "No supported answer was found in the readable materials. The inventory and failures list identify the missing or unreadable evidence."
-    elif uncertainty == "conflicting":
-        citations = " ".join(f"{row['text']} [E{i}]" for i, row in enumerate(chosen[:4], 1))
-        answer = "The sources conflict and no authoritative preference is established: " + citations
-    elif uncertainty == "insufficient":
-        answer = "Insufficient evidence. " + " ".join(f"{row['text']} [E{i}]" for i, row in enumerate(chosen[:3], 1)) + " Missing: a readable source explicitly answering the question."
+    elif any(row["uncertainty"] == "conflicting" for row in responses):
+        uncertainty = "conflicting"
     else:
-        answer = " ".join(f"{row['text']} [E{i}]" for i, row in enumerate(chosen[:3], 1))
+        uncertainty = "supported"
+    answer = " ".join((f"{row['question_id']}: " if len(responses) > 1 else "") + row["answer"] for row in responses)
     status = "complete" if uncertainty in {"supported", "conflicting"} and not failures else ("partial" if evidence else "failed")
-    result = {"case_id": case.get("case_id", case_path.parent.name), "status": status, "question": question, "answer": answer, "evidence": evidence, "inventory": inventory, "versions": versions, "operations": operations, "failures": failures, "uncertainty": uncertainty, "reproducibility": {"command": f"python3 scripts/qa_collect.py --case {case_path.name} --materials materials --output output", "content_identity": "SHA-256 per file; deterministic sort and deduplication", "source_mutations": False}, "sources": [{"path": row["path"], "sha256": row["sha256"], "readable": row["readable"]} for row in inventory], "change_records": [{"target": "output", "before": "absent", "after": "created by this run"}, {"target": "source_materials", "before": "unchanged", "after": "unchanged"}]}
+    result = {"case_id": case.get("case_id", case_path.parent.name), "status": status, "question": "\n".join(row["question"] for row in questions), "answer": answer, "answers": responses, "question_results": responses, "evidence": evidence, "inventory": inventory, "versions": versions, "operations": operations, "failures": failures, "uncertainty": uncertainty, "reproducibility": {"command": f"python3 scripts/qa_collect.py --case {case_path.name} --materials materials --output output", "content_identity": "SHA-256 per file; deterministic sort and deduplication", "source_mutations": False}, "sources": [{"path": row["path"], "sha256": row["sha256"], "readable": row["readable"]} for row in inventory], "change_records": [{"target": "output", "before": "absent", "after": "created by this run"}, {"target": "source_materials", "before": "unchanged", "after": "unchanged"}]}
     for field in FIELDS:
         result.setdefault(field, [] if field in {"evidence", "inventory", "versions", "operations", "failures", "sources", "change_records"} else "")
-    result = {field: result.get(field) for field in contract}
+    result = {field: result.get(field, case.get(field)) for field in contract}
     write_csv(out / "inventory.csv", inventory)
     (out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     (out / "report.html").write_text("<!doctype html><meta charset='utf-8'><title>Research KB QA</title><h1>" + html.escape(result["case_id"]) + "</h1><p>" + html.escape(answer) + "</p>", encoding="utf-8")
