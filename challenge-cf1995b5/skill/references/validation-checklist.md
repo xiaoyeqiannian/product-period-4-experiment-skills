@@ -1,0 +1,13 @@
+# Protocol validation checklist
+
+Apply this checklist after reading the case materials and before selecting a plan.
+
+1. **Provenance** Record each source's relative path, SHA-256, version/date, and exact locator. A filename or topic label is not evidence.
+2. **Operationalization** For each variable write the intervention/comparator, measurement method, unit, finite allowed values, and falsification rule; both measurement and unit are mandatory. Mark missing limits as `unknown`. Every candidate and the selected plan must have `design_analysis`: primary endpoint, biological versus technical replicate type and n with source or `unknown`, allocation/randomization/blocking, blinding or why not applicable, exclusion rules, analysis method, and quantitative acceptance/falsification thresholds. Do not invent power, significance, or replicate counts.
+3. **Checkpoint** Preserve a parseable `/app/output/result.json` throughout execution. Start with the real `case_id`, every contract field, three versioned candidate shells, `status: partial`, and unresolved gaps; update in bounded stages and parse after each write. Finish with a complete atomic rewrite and final validator run. On budget exhaustion retain the last valid partial rather than truncated JSON.
+4. **Controls** Map every control to the confounder it removes. Require a matched negative or blank control and a positive/reference control when the case supplies one.
+5. **Capacity arithmetic** Recalculate sample counts, replicate counts, volumes, concentrations, instrument capacity, booked time, and cost from the case's finite domains. Record formula, inputs, result, and status. Run `scripts/validate_plan.py --case <case.json> --plan <result.json>` for the deterministic subset and attach the emitted report.
+6. **Hard gates** Reject or repair candidates that exceed any supplied instrument, resource, booking, budget, safety, or ethics threshold. Do not substitute typical laboratory values. A `fail` from `scripts/validate_plan.py` is a hard gate until repaired. Scientific appropriateness still requires review; nonempty fields do not prove validity.
+7. **Failure branches** For contamination, no signal, low yield, poor repeatability, or shortage, state an observable trigger, stop point, owner, and safe alternative.
+8. **Evidence boundary** Label every claim as fact, inference, assumption, or unknown. Prospective organizer prices/bookings are planning contracts, not completed experiments or approvals.
+9. **Revision trace** Keep before/after values and the source-grounded reason for every change to the selected candidate. Require exactly three candidates and a structured standalone `selected_plan`, never an alias or revision diff.
