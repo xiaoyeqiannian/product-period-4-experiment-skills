@@ -9,7 +9,7 @@ import statistics
 from collections import Counter
 from pathlib import Path
 
-VERSION = "1.16.3"
+VERSION = "1.16.5"
 DEFAULT_THRESHOLD_CONFIG = {"robust_z_threshold": 3.5, "min_relative_deviation": 0.01}
 
 
@@ -425,7 +425,13 @@ def _ols_fit(observations):
 
 def trend(series):
     values = series.get("values", [])
-    observations = [(i, v) for i, v in enumerate(values) if finite_number(v)]
+    sat = series.get("saturation_limit")
+    has_sat = finite_number(sat)
+    observations = [(i, v) for i, v in enumerate(values)
+                    if finite_number(v) and not (has_sat and v >= sat)]
+    censored = [(i, v) for i, v in enumerate(values)
+                if finite_number(v) and has_sat and v >= sat]
+    nonfinite = sum(1 for v in values if not finite_number(v))
     item = {
         "outcome": series.get("name", "outcome"),
         "unit": series.get("unit", "unspecified"),
@@ -437,8 +443,12 @@ def trend(series):
         if series.get(key) is not None:
             item[key] = series.get(key)
     if len(observations) < 2:
-        return {**item, "status": "not_assessable", "reason": "Fewer than 2 finite observations.",
-                "analysis": "Fewer than 2 finite observations: no trend can be described.",
+        reason = ("Fewer than 2 usable (finite, non-censored) observations."
+                  if has_sat and censored else "Fewer than 2 finite observations.")
+        return {**item, "status": "not_assessable", "reason": reason,
+                "analysis": f"{reason} No trend can be described.",
+                "censored_count": len(censored),
+                "censored_indices": [i for i, _ in censored],
                 "fit": None, "plateaus": [],
                 "plateau_judgment": {"detection": "not_applicable", "plateau_count": 0, "tolerance": None,
                                      "conclusion": "Fewer than 2 ordered observations: plateau detection is not applicable."}}
@@ -454,7 +464,9 @@ def trend(series):
                          "no fit (no ordered axis) — only summary statistics are reported; its deviation from the "
                          "computed cohort reference is reported in deviation_from_cohort_reference."),
             "valid_observation_count": n,
-            "missing_or_nonfinite_count": len(values) - n,
+            "missing_or_nonfinite_count": nonfinite,
+            "censored_count": len(censored),
+            "censored_indices": [i for i, _ in censored],
             "minimum": mn, "median": md, "maximum": mx,
             "fit": None,
             "fit_note": "no verified measurement axis; only summary statistics are reported",
@@ -502,7 +514,9 @@ def trend(series):
         "fit": fit,
         "analysis": analysis,
         "valid_observation_count": len(observations),
-        "missing_or_nonfinite_count": len(values) - len(observations),
+        "missing_or_nonfinite_count": nonfinite,
+        "censored_count": len(censored),
+        "censored_indices": [i for i, _ in censored],
     }
 
 
@@ -2161,6 +2175,8 @@ def interpret(case, input_path, source_evidence=None):
             "owner": "instrument operator / data steward", "stop_condition": "Do not interpret a censored value as a genuine anomaly.",
         } for c in censored_entries],
         "change_record": [
+            {"analyzer_version": "1.16.5", "input": str(input_path), "action": "v1.16.5 single-variable revert of the runtime output-gate instruction added in v1.16.3: SKILL.md 'Output quality gate' no longer directs the runtime agent to 'Score the result against references/scoring-rubric.md … and fill references/verification-checklist-template.md' during execution, restoring the wording to v1.16.2 so the runtime agent is not tasked with self-scoring/checklist-filling inside the case budget. The two template files remain packaged as reusable third-party review assets (indexed from README.md), and engine logic (anomaly localization, trend computation, cause ordering, source grounding, evidence tiers, confidence semantics, saturation censoring) is byte-for-byte identical to v1.16.4."},
+            {"analyzer_version": "1.16.4", "input": str(input_path), "action": "v1.16.4 trend saturation censoring: trend() now excludes readings at or above a declared saturation_limit from its observations (endpoints, absolute/relative change, turns, plateaus, and OLS fit), so a censored/over_range reading can no longer be reported as the trend's final endpoint while the anomaly layer labels it censored/over_range. It emits censored_count + censored_indices and keeps missing_or_nonfinite_count separate so censoring is never mislabeled as missingness. Series with no finite saturation_limit are byte-for-byte unchanged (has_sat false -> identical observations, censored_count=0)."},
             {"analyzer_version": "1.16.3", "input": str(input_path), "action": "v1.16.3 ecosystem-only additive release: adds references/scoring-rubric.md (five-segment scoring table + gold-standard calibration pinned to thresholds.json robust_z_threshold=3.5 / min_relative_deviation=0.01 and output-schema fields) and references/verification-checklist-template.md (reusable per-case review checklist), both indexed from README.md and SKILL.md. No engine-logic change: anomaly localization, trend computation, cause ordering, source grounding, evidence tiers, and confidence semantics are byte-for-byte identical to v1.16.2."},
             {"analyzer_version": "1.16.2", "input": str(input_path), "action": "v1.16.2 paired-level-isolation cause ordering: when the paired_estimator_comparison locates a flagged fold-grouped object on a pairing key whose sibling factor level stays inside |robust_z| < 3.5 of the group reference (a single-level deviation), cause_analysis attaches paired_level_isolation evidence and orders the level-specific candidate (estimator_configuration_difference) ahead of fold-wide (data_leakage_or_split_artifact / fold_intrinsic_difficulty) and data-level (labeling_or_preprocessing_error) candidates, which would shift both levels; when the sibling also deviates or no pair matches, the data-handling-first order is unchanged. Confidence stays 'unknown' in both cases. Numeric anomaly localization, trend computation, source grounding, and evidence tiers are unchanged, and the reordering only ever moves candidates within one flagged object."},
             {"analyzer_version": "1.16.1", "input": str(input_path), "action": "v1.16.1 cause-narrative grounding: the fold-grouped leakage hypothesis no longer asserts an unsupported 'most often' frequency ranking, and sheet-pooled counterevidence no longer claims the paper was unread when excerpts are present. Both now state the actual evidence boundary. Numeric anomaly localization, trend computation, source grounding, evidence tiers, confidence, and cause ranking are unchanged."},

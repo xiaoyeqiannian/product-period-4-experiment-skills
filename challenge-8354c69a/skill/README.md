@@ -58,7 +58,7 @@ interpretation is per-case rather than a fixed template:
 |-|-|-|
 | `trace_cohort` | many series keyed by a trace/curve ID, reference `["cohort"]` | a cohort of raw bending/force traces is compared trace-vs-cohort |
 | `fold_grouped` | series carry a `group` (fold/estimator) key with per-group reference | grouped accuracy matrices are referenced within fold/estimator, not pooled |
-| `sheet_pooled` | series carry a `sheet` locator and an `.xlsx`/`.xls` source | a multi-sheet workbook is read per sheet; a co-located paper is read only for verbatim grounding (sheet→paper table/figure correspondence is recorded as *not mechanically established*) |
+| `sheet_pooled` | series carry a `sheet` locator and an `.xlsx`/`.xls` source | a multi-sheet workbook is read per sheet; when a co-located paper's text/caption literally names a sheet, `evidence` records a bounded source-quoted text-level sheet↔paper correspondence (both locators), while table/figure-number mapping stays unknown and unmatched sheets remain `unknown` |
 
 ## Reusing the resources
 
@@ -136,8 +136,9 @@ GITHUB_URL.txt                      # public repository link (first line)
   point-level or summary series.
 - A robust-z flag is an **association, not an established cause**; causes are
   hypotheses ranked by evidence strength, with correlation-vs-causation risk marked.
-- When a workbook and a paper are both present, the sheet→paper table/figure binding
-  is not mechanically mapped; the engine records the observed sheets and requires the
-  paper's captions/tables to be read for the binding, rather than asserting one.
+- When a workbook and a paper are both present, the engine records a bounded
+  source-quoted text-level sheet↔paper correspondence only when the extracted paper
+  text or a caption literally names a workbook sheet (both locators are kept); it does
+  not infer a table/figure number or a cause, and unmatched sheets remain `unknown`.
 - Nothing here is an official benchmark score; the platform runs the three fixed
   cases and the base-vs-Skill comparison.

@@ -46,7 +46,7 @@ a PDF as noun text for narrative grounding), so the entry point is the same.
 ```bash
 SKILL_DIR="$(dirname "$(find /skills -maxdepth 3 -name run.py -path '*/scripts/run.py' 2>/dev/null | head -1)")"
 python "$SKILL_DIR/run.py" --input examples/illustrative-case/case.json --output /app/output/result.json
-python "$SKILL_DIR/self_test.py"          # engine unit checks (76 checks)
+python "$SKILL_DIR/self_test.py"          # engine unit checks (79 checks)
 python "$SKILL_DIR/extract_self_test.py"  # extractor unit checks
 ```
 
