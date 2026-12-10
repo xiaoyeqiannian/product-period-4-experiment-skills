@@ -5,39 +5,27 @@ description: Organize a supplied research-material directory using only observab
 
 # Evidence Literature Organizer
 
-For a delivery task, execute the following workflow rather than only describing a plan. Work under `/app/work`, place final results and editable artifacts under `/app/output`, and read `/input/case.json` plus the supplied task instructions before processing. Discover the actual materials from the case/task paths; do not assume `/input/materials` exists.
+Run `python3 scripts/organize.py --input <directory> --output <directory> [--apply]`.
+The default is a dry run. `--apply` copies files into deterministic folders and never deletes or overwrites the source. Re-running against the same input and output is idempotent.
 
-1. Locate this Skill's installed directory and assign it to `SKILL_DIR` (normally `/skills/weekly-skill`).
-2. Run `python3 "$SKILL_DIR/scripts/organize.py" --input <actual-material-directory> --output /app/output --case /input/case.json --apply`. The `--apply` flag is mandatory for final delivery: a dry run is only a preview.
-3. Read `/app/output/result.json`. Confirm that `case_id` matches the supplied case, every input has a material and operation record, destinations exist with their recorded hashes, and each original `output_contract` field remains present. Then inspect the full case instructions and populate every contract field according to its meaning; merely preserving the field name with `null` is not a completed workorder. Keep the organizer's existing fields and add only evidence-derived values. Honest missing metadata may stay unresolved, but each requested operation or deliverable must either be completed or have an explicit failure and recovery record.
-4. Complete the case-specific workorder before delivery, using the actual files rather than filename assumptions:
-   - Put administrative version statements in structured records with `source_path`, an exact supporting excerpt, implicated materials when identifiable, and uncertainty. Do not turn an administrative assertion into a verified publisher fact.
-   - Record aliases and restored/recovered links as old/new or source/destination mappings with evidence and hashes. Perform requested filesystem changes instead of only listing them; preserve conflicting targets and source bytes.
-   - Answer every requested literal search and question with the original query, a grounded answer or explicit unresolved result, and evidence links to source paths plus matching excerpts. Use `scripts/search.py` for literal searches; inspect the full supplied content when excerpt-only evidence is insufficient.
-   - Make the recovery index independently actionable: for every material include its source, actual destination, SHA-256, action, and rollback instruction; verify copied bytes before claiming recovery.
-   - Keep all generated lists and indexes under `/app/output`, and make their paths discoverable from `result.json`. If a workorder item remains undone, set `status: partial`, name that item in `failures`, and state how to resume; do not report `complete`.
-5. Render any editable Office, slide, or diagram deliverables you add to real PDF and PNG previews using the supplied rendering tools. Inspect the previews and keep them under `/app/output`. Do not claim a preview or conversion succeeded without checking the file.
+The script reads actual files. It extracts conservative metadata from the filename and, when available, the first pages of PDFs using installed `pdftotext`: `title`, `authors`, `year`, `doi`, `journal`. Missing fields remain `null`/`[]` and are listed in `uncertainties`; nothing is fabricated. It computes SHA-256 for every file and detects exact duplicates.
 
-## Method
+Version relations use a two-level key: DOI first, then normalized `title + authors + year`. Members of one work are typed as `retained_version`, `preprint_of`, `supplement_of`, or `alternate_version`, with an explicit `retained_path` and an `evidence` list. Distinct works are never merged. Without a DOI, the fallback key is only treated as a verified work identity when **both** `authors` and `year` are present (at least two stable fields); otherwise the grouping is not asserted: the files stay independent nodes and are listed in `ambiguous_versions` with `reason: insufficient_stable_identifiers` (previously `title_only_no_author_or_year` for the both-empty case).
 
-The script computes SHA-256 for every file and detects exact duplicates. It extracts conservative metadata from the filename and the first two pages of PDFs using `pdftotext`: `title`, `authors`, `year`, `doi`, `journal`. Text, Markdown, and CSV are read directly. Missing fields remain `null`/`[]` and appear in `uncertainties`; unsupported, empty, encrypted, damaged, or unparseable content is not treated as verified metadata.
+Classification uses explicit evidence. Files are assigned to `literature/<type>/<year>/`, where type is `journal`, `preprint`, `thesis`, `conference`, `supplement`, `dataset`, `scan`, or `other`. The manifest stores the evidence strings, tags and confidence. No inferred DOI, author, year, or scientific claim is fabricated.
 
-Byte-identical copies appear only in `duplicates`, never as version differences. Version relations use DOI first, then normalized `title + authors + year`. Members are typed `retained_version`, `preprint_of`, `supplement_of`, or `alternate_version`, with a retained path and evidence. Without DOI, both authors and year are required; otherwise files remain independent and appear in `ambiguous_versions` with `reason: insufficient_stable_identifiers`.
+The result includes `case_id` from `/input/case.json` when present, otherwise a stable hash of the input path for rehearsal. It contains `materials`, `duplicates`, `versions`, `ambiguous_versions`, `operations`, `conflicts`, `failures`, `uncertainties`, `recovery`, `summary` and `status`. A partial run is explicitly marked `partial`.
 
-Files go to `literature/<type>/<year>/`, where type is `journal`, `preprint`, `thesis`, `conference`, `supplement`, `dataset`, `scan`, or `other`. Classification evidence, confidence, and extracted title-word tags are recorded. Journal is never the default for unknown material.
+## Recovery and conflict handling
 
-The output includes `materials`, `duplicates`, `versions`, `ambiguous_versions`, `operations`, `conflicts`, `failures`, `uncertainties`, `sources`, `uncertainty`, `recovery`, `summary`, `manifest.csv`, and `operations.jsonl`. The CSV maps every source to its permissions, destination, action, hash, and rollback instruction. `search_index.json` contains each file's metadata and bounded text excerpt; `search_results.json` answers string queries in `case.json` under `search_queries`, `queries`, or `searches`. Run `python3 "$SKILL_DIR/scripts/search.py" --output /app/output --query "<literal terms>" --save` for additional case-insensitive evidence-linked searches; an unmatched query returns an empty list. PDF inputs receive a first-page PNG under `previews/`, checked for a recorded hash. Fields named by the case's `output_contract` are retained even if their honest value is unresolved.
-
-## Recovery and conflicts
-
-Copies are atomic and never delete or overwrite sources. An identical destination records `already_present`; different content at a destination is preserved under a deterministic `<stem>__<sha8><suffix>` name and recorded in `conflicts`. Unreadable files receive material and failure records and force `status: partial`. Re-run with `--apply` (or `--resume`) to resume idempotently. The default without `--apply` is dry-run and is not a completed organization.
+Copies are atomic (write to `*.part`, then `os.replace`). If a destination already has the same SHA-256 the operation is recorded as `already_present`. If a destination exists with different content — including same-name/different-source files that map to one path — the file is written to a deterministic `<stem>__<sha8><suffix>` name and the event is recorded in `conflicts`; the input is never overwritten or dropped. Unreadable/permission-denied files produce a material record with `sha256: null`, an `unreadable` uncertainty, and a `failures` entry, and force `status: partial`. Source files are never removed. Re-running with `--apply` (or `--resume`, an alias) is idempotent and safe to resume.
 
 ## Self-check
 
-Run `python3 "$SKILL_DIR/tests/verify_fixtures.py"`. It checks same-name conflicts, permission failure, DOI and fallback version relations, missing-identifier negative controls, source preservation, repeat-run idempotence, and atomic-copy interruption. These synthetic checks do not replace inspecting actual case results.
+`python3 tests/verify_fixtures.py` runs an offline falsification suite over generated fixtures (same-name conflict, permission failure, preprint/formal/supplement DOI relations, title/author/year fallback, title-only false-merge guard, re-run idempotence) and exits non-zero on any failure.
 
-## Minimal example (illustrative invocation, not an official result)
+## Minimal example
 
-`python3 "$SKILL_DIR/scripts/organize.py" --input /input/materials --output /app/output --case /input/case.json --apply`
+`python3 scripts/organize.py --input /input/materials --output /app/output --apply`
 
-Dependencies: Python 3 standard library; PDF text extraction and first-page PNG rendering use the supplied Poppler tools `pdftotext` and `pdftoppm`. Offline searches require no additional package. Limits: heuristic metadata and title-word tags are conservative; natural-language question answering is not automatic, and scanned PDFs without a text layer require OCR by the agent and an explicit uncertainty, not fabricated fields. Maintenance consists of updating `scripts/organize.py`, this method description, and the fixture suite together.
+The output is an example invocation only. Official cases are supplied by the evaluator.

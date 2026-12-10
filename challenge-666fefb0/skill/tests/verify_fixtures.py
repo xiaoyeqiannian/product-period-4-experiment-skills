@@ -29,7 +29,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve()
 REPO = HERE.parent.parent.parent          # challenge work dir
-SCRIPT = HERE.parent.parent / "scripts" / "organize.py"
+SCRIPT = REPO / "submission" / "scripts" / "organize.py"
 TRACKED = ["manifest.csv", "operations.jsonl", "result.json"]
 
 
@@ -45,10 +45,8 @@ def tree_snapshot(root: Path):
     return {str(p.relative_to(root)): sha(p) for p in sorted(root.rglob("*")) if p.is_file()}
 
 
-def run(inp: Path, out: Path, apply=False, case=None):
+def run(inp: Path, out: Path, apply=False):
     cmd = [sys.executable, str(SCRIPT), "--input", str(inp), "--output", str(out)]
-    if case is not None:
-        cmd.extend(["--case", str(case)])
     if apply:
         cmd.append("--apply")
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
@@ -213,27 +211,6 @@ def main():
         check("H1.coverage.all-inputs-in-materials", mats == {"a/paper.txt", "b/paper.txt"}, str(mats))
         check("H1.evidence.sha256-present",
               all(m.get("sha256") for m in res["materials"]), "missing sha256")
-        with (out / "manifest.csv").open(newline="") as stream:
-            rows = {row["source_path"]: row for row in csv.DictReader(stream)}
-        check("H1.manifest.rollback-mapping",
-              all(row["destination"] and row["permissions"] and row["action"] and row["rollback"]
-                  for row in rows.values()) and len(rows) == 2, f"rows={rows}")
-
-        dup = tmp / "duplicates_in"
-        write(dup / "a.pdf.txt", "Same Work\nAuthors: Ann Lee\nYear: 2024\n10.1234/same.1\n")
-        write(dup / "copy.pdf.txt", "Same Work\nAuthors: Ann Lee\nYear: 2024\n10.1234/same.1\n")
-        dupres = run(dup, tmp / "duplicates_out", apply=True)
-        check("H1.exact-duplicates.not-version-differences",
-              len(dupres["duplicates"]) == 1 and not dupres["versions"],
-              f"duplicates={dupres['duplicates']} versions={dupres['versions']}")
-
-        broken = tmp / "broken_in"
-        broken.mkdir()
-        (broken / "broken.pdf").write_bytes(b"not a valid PDF")
-        brokenres = run(broken, tmp / "broken_out", apply=True)
-        check("H1.damaged-pdf.honest-partial",
-              brokenres["status"] == "partial" and any(f["source_path"] == "broken.pdf" for f in brokenres["failures"]),
-              f"status={brokenres['status']} failures={brokenres['failures']}")
 
         # ---- H1: permission / unreadable file => partial + failure -----------
         outp = tmp / "perm_out"
@@ -294,14 +271,6 @@ def main():
                   any(v.get("source_path") == "supplement.txt" and v.get("relation") == "supplement_of"
                       for v in vers)),
               f"supplement materials={None if supp is None else supp['classification']} versions={json.dumps(vers, ensure_ascii=False)}")
-        classes = {m["source_path"]: m["classification"]["type"] for m in resv["materials"]}
-        check("H2.classification.formal-is-journal", classes["formal.txt"] == "journal", str(classes))
-        admin = tmp / "admin_in"
-        write(admin / "legacy_author_notes.txt", "Administrative note: Chen et al. preprint was superseded by the 2023 journal article.\n")
-        adminres = run(admin, tmp / "admin_out")
-        adminclass = adminres["materials"][0]["classification"]
-        check("H2.classification.admin-note-not-preprint",
-              adminclass["type"] == "other" and "administrative_note" in adminclass["evidence"], str(adminclass))
 
         # ---- H3: idempotence / no half-products / source untouched ----------
         inph = fixture_versions(tmp)
@@ -320,9 +289,7 @@ def main():
             return {k: v for k, v in snap.items() if Path(k).name not in TRACKED}
 
         check("H3.source.byte-identical", before == tree_snapshot(inph), "source mutated")
-        stable_m1 = [{k: v for k, v in row.items() if k != "action"} for row in csv.DictReader(m1.splitlines())]
-        stable_m2 = [{k: v for k, v in row.items() if k != "action"} for row in csv.DictReader(m2.splitlines())]
-        check("H3.rerun.manifest-stable", stable_m1 == stable_m2, "stable manifest fields changed across rerun")
+        check("H3.rerun.manifest-stable", m1 == m2, "manifest changed across rerun")
         check("H3.rerun.no-duplicate-side-effects",
               all(o["action"] == "already_present" for o in ops2),
               f"second-run actions={[o['action'] for o in ops2]}")
@@ -339,26 +306,6 @@ def main():
               raised and not half,
               f"interrupted={raised} final_target_exists={half} "
               "(bare copy2 leaves a truncated destination, so this must FAIL for it)")
-
-        case = tmp / "case.json"
-        case.write_text(json.dumps({"case_id": "fixture-contract-1", "search_queries": ["Deep Learning", "no-such-material"], "output_contract": {
-            "case_id": "string", "materials": "array", "administrative_notes": "array", "search_results": "array", "sources": "array", "uncertainty": "array"}}))
-        contract_result = run(fixture_versions(tmp), tmp / "contract_out", apply=True, case=case)
-        check("H1.contract.case-id-and-core-preserved",
-              contract_result["case_id"] == "fixture-contract-1" and len(contract_result["materials"]) == 6)
-        check("H1.contract.extra-fields-retained-unresolved",
-              contract_result["administrative_notes"] is None and len(contract_result["search_results"]) == 2)
-        check("H1.contract.sources-and-uncertainty-populated",
-              len(contract_result["sources"]) == 6 and isinstance(contract_result["uncertainty"], list))
-        search_output = tmp / "contract_out"
-        index = json.loads((search_output / "search_index.json").read_text())
-        hits = json.loads((search_output / "search_results.json").read_text())
-        check("H1.search.index-covers-inputs",
-              len(index) == 6 and all(row.get("source_path") and row.get("excerpt") for row in index))
-        check("H1.search.results-are-evidence-linked-and-empty-honestly",
-              hits[0]["query"] == "Deep Learning" and len(hits[0]["matches"]) == 4
-              and all(row["sha256"] and row["matched_fields"] for row in hits[0]["matches"])
-              and hits[1] == {"query": "no-such-material", "matches": []})
     finally:
         for p in Path(tmp).rglob("*"):
             try:

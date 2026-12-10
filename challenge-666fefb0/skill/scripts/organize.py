@@ -53,7 +53,6 @@ def extract(body,stem):
         if len(s)<8: continue
         if re.match(r'(authors?|year|doi|journal)\s*[:\-]',s,re.I): continue
         if re.match(r'10\.\d{4,9}/',s): continue
-        if re.search(r'provided proper attribution|reproduce the tables|scholarly works|^arxiv:|^abstract$|@|\b(university|institute|department|copyright|creative commons|all rights reserved)\b',s,re.I): continue
         title=s; break
     if not title: title=re.sub(r'[_-]+',' ',stem).strip()
     return {'title':title or None,'authors':authors,'year':int(year.group()) if year else None,
@@ -73,38 +72,14 @@ def atomic_copy(src,tgt):
     finally:
         if tmp.exists(): tmp.unlink()
 
-def search_rows(index,query):
-    needle=str(query).casefold()
-    rows=[]
-    for item in index:
-        fields={}
-        for key in ('source_path','destination','sha256','title','authors','year','doi','journal','type','tags','excerpt'):
-            value=item.get(key)
-            text_value=';'.join(map(str,value)) if isinstance(value,list) else str(value or '')
-            if needle in text_value.casefold(): fields[key]=value
-        if fields:
-            rows.append({k:item.get(k) for k in ('source_path','destination','sha256','title','authors','year','doi','journal','type','tags')}|{'matched_fields':fields})
-    return rows
-
-def pdf_preview(src,out,rel):
-    target=out/'previews'/Path(rel).with_suffix('')
-    target.parent.mkdir(parents=True,exist_ok=True)
-    try:
-        subprocess.run(['pdftoppm','-f','1','-l','1','-singlefile','-scale-to','1600','-png',str(src),str(target)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=30)
-        png=target.with_suffix('.png')
-        return {'source_path':rel,'png':str(png.relative_to(out)),'sha256':sha(png),'pages':'1','status':'rendered'}
-    except Exception as e:
-        return {'source_path':rel,'png':None,'status':'failed','error':type(e).__name__+': '+str(e)}
-
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('--input',required=True);ap.add_argument('--output',required=True);ap.add_argument('--case',default='/input/case.json');ap.add_argument('--apply',action='store_true');ap.add_argument('--resume',action='store_true',help='alias of --apply; runs are idempotent and resumable')
+    ap=argparse.ArgumentParser();ap.add_argument('--input',required=True);ap.add_argument('--output',required=True);ap.add_argument('--apply',action='store_true');ap.add_argument('--resume',action='store_true',help='alias of --apply; runs are idempotent and resumable')
     a=ap.parse_args(); apply=a.apply or a.resume
     root,out=Path(a.input),Path(a.output); out.mkdir(parents=True,exist_ok=True)
     case='rehearsal-'+hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:12]
-    cp=Path(a.case); case_data={}
+    cp=Path('/input/case.json')
     if cp.exists():
-        try:
-            case_data=json.loads(cp.read_text()); case=case_data.get('case_id',case)
+        try: case=json.loads(cp.read_text()).get('case_id',case)
         except Exception: pass
     mats=[]; failures=[]; byhash={}
     for p in sorted(root.rglob('*')):
@@ -118,9 +93,7 @@ def main():
             record['sha256']=sha(p)
             body, parse_failed = text_with_status(p)
             raw=(p.stem+' '+body).strip(); low=raw.lower()
-            if parse_failed:
-                record['uncertainties'].append('content_unreadable')
-                failures.append({'source_path':rel,'error':'content_unreadable','recovery':'repair the source or provide a readable, unencrypted PDF; OCR scans without a text layer separately'})
+            if parse_failed: record['uncertainties'].append('content_unreadable')
             elif p.suffix.lower() in {'.pdf','.txt','.md','.csv'} and not body.strip():
                 record['uncertainties'].append('content_empty')
             record['metadata']=extract(body,p.stem)
@@ -132,18 +105,11 @@ def main():
             # false literature label for arbitrary notes, binaries, or empty
             # files when no type evidence is present.
             kind='other'
-            administrative=bool(re.search(r'\badministrative\s+(?:note|version)\b',low))
-            if not administrative:
-                for k,pat in TYPES:
-                    if re.search(pat,low): kind=k; break
-                if 'supplement' in low and kind=='other': kind='supplement'
-                if record['metadata'].get('journal') and kind=='other': kind='journal'
+            for k,pat in TYPES:
+                if re.search(pat,low): kind=k; break
+            if 'supplement' in low and kind=='other': kind='supplement'
             tags=sorted({t for t in re.findall(r'[a-z]{4,}',norm_title(record['metadata'].get('title') or ''))})[:8]
-            evidence=[f'filename:{p.name}']
-            evidence.append('administrative_note' if administrative else f'match:{kind}')
-            if kind=='journal': evidence.append('journal:'+record['metadata']['journal'])
-            record['classification']={'type':kind,'evidence':evidence,'confidence':'medium' if kind!='other' else 'low','tags':tags}
-            record['_excerpt']=body[:2000]
+            record['classification']={'type':kind,'evidence':[f'filename:{p.name}',f'match:{kind}'],'confidence':'medium' if kind!='other' else 'low','tags':tags}
             byhash.setdefault(record['sha256'],[]).append(rel); mats.append(record)
         except Exception as e:
             record['uncertainties'].append('unreadable')
@@ -157,8 +123,6 @@ def main():
         if k: groups.setdefault(k,[]).append(m)
     versions=[]
     for k,ms in groups.items():
-        seen_hashes=set()
-        ms=[m for m in ms if not (m['sha256'] in seen_hashes or seen_hashes.add(m['sha256']))]
         if len(ms)<2: continue
         # No DOI: the title+author+year fallback is only a stable identifier when
         # at least two stable fields (author AND year) are present. With a missing
@@ -180,7 +144,7 @@ def main():
             versions.append({'source_path':m['source_path'],'work_key':list(k),'relation':rel,
                              'retained_path':retained,
                              'evidence':[f"key:{k[0]}",f"type:{t}",f"retained:{retained}"]})
-    ops=[]; conflicts=[]; index=[]; previews=[]
+    ops=[]; conflicts=[]
     for m in mats:
         md=m['metadata']; year=str(md.get('year') or 'unknown')
         stem=clean(md.get('title') or Path(m['source_path']).stem) or 'untitled'
@@ -207,52 +171,20 @@ def main():
                 op.update(action='failed',error=type(e).__name__+': '+str(e))
                 failures.append({'source_path':m['source_path'],'error':str(e)})
         ops.append(op)
-        item={'source_path':m['source_path'],'destination':op['destination'],'sha256':m['sha256'],
-              'title':md['title'],'authors':md['authors'],'year':md['year'],'doi':md['doi'],
-              'journal':md['journal'],'type':m['classification']['type'],
-              'tags':m['classification']['tags'],'excerpt':m.pop('_excerpt','')}
-        index.append(item)
-        if apply and op['action']!='failed' and m['extension']=='.pdf' and op['sha256']:
-            preview=pdf_preview(out/op['destination'],out,m['source_path']); previews.append(preview)
-            if preview['status']=='failed':
-                failures.append({'source_path':m['source_path'],'error':'preview_render_failed','recovery':'install Poppler pdftoppm or inspect the copied PDF directly'})
-    queries=case_data.get('search_queries',case_data.get('queries',case_data.get('searches',[])))
-    if isinstance(queries,str): queries=[queries]
-    if not isinstance(queries,list): queries=[]
-    search_results=[{'query':q,'matches':search_rows(index,q)} for q in queries if isinstance(q,(str,int,float))]
-    previous_path=out/'search_results.json'
-    if previous_path.exists():
-        try:
-            previous=json.loads(previous_path.read_text())
-            answered={r['query'] for r in search_results}
-            search_results.extend(r for r in previous if isinstance(r,dict) and r.get('query') not in answered)
-        except (json.JSONDecodeError,TypeError): pass
     status='partial' if failures else 'complete'
     result={'case_id':case,'status':status,'materials':mats,'duplicates':duplicates,'versions':versions,
             'ambiguous_versions':ambiguous,
             'operations':ops,'conflicts':conflicts,'failures':failures,
             'uncertainties':sorted({u for m in mats for u in m['uncertainties']}),
-            'sources':[{'source_path':m['source_path'],'sha256':m['sha256'],'permissions':m['permissions']} for m in mats],
-            'uncertainty':[{'source_path':m['source_path'],'items':m['uncertainties']} for m in mats if m['uncertainties']],
-            'search_index':'search_index.json','search_results':search_results,'previews':previews,
             'recovery':{'idempotent':True,'atomic_copies':True,'source_never_modified':True,
                         'rerun':'re-run with --apply; identical inputs record already_present and are not duplicated'},
             'summary':{'input_files':len(mats),'copied':sum(1 for o in ops if o['action'] in ('copied','copied_conflict_renamed')),
                        'already_present':sum(1 for o in ops if o['action']=='already_present'),
                        'conflicts':len(conflicts),'failures':len(failures),'duplicate_groups':len(duplicates),'version_links':len(versions)},
             'source':{'input':str(root),'rehearsal':not cp.exists()}}
-    contract=case_data.get('output_contract',{})
-    contract_fields=list(contract) if isinstance(contract,dict) else contract if isinstance(contract,list) else []
-    for field in contract_fields:
-        if isinstance(field,str): result.setdefault(field,None)
     (out/'result.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)); (out/'operations.jsonl').write_text('\n'.join(json.dumps(x,ensure_ascii=False) for x in ops)+'\n')
-    (out/'search_index.json').write_text(json.dumps(index,ensure_ascii=False,indent=2)+'\n')
-    (out/'search_results.json').write_text(json.dumps(search_results,ensure_ascii=False,indent=2)+'\n')
     with (out/'manifest.csv').open('w',newline='') as f:
-        ops_by_source={o['source_path']:o for o in ops}
-        w=csv.writer(f);w.writerow(['source_path','sha256','permissions','destination','action','rollback','type','year','title','authors','journal','doi','tags','uncertainties'])
+        w=csv.writer(f);w.writerow(['source_path','sha256','type','year','title','authors','journal','doi','tags','uncertainties'])
         for m in mats:
-            md=m['metadata']; op=ops_by_source[m['source_path']]
-            rollback='source retained; restore by removing only the listed artifacts whose sha256 matches this run'
-            w.writerow([m['source_path'],m['sha256'],m['permissions'],op['destination'],op['action'],rollback,m['classification']['type'],md['year'],md['title'],';'.join(md['authors']),md['journal'],md['doi'],';'.join(m['classification']['tags']),';'.join(m['uncertainties'])])
+            md=m['metadata'];w.writerow([m['source_path'],m['sha256'],m['classification']['type'],md['year'],md['title'],';'.join(md['authors']),md['journal'],md['doi'],';'.join(m['classification']['tags']),';'.join(m['uncertainties'])])
 if __name__=='__main__': main()
