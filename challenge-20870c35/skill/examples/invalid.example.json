@@ -1,0 +1,4 @@
+[
+  {"slide_number": 1, "title": "Deliberately invalid example", "claim": "Synthetic example: notes repeat the claim.", "sources": [{"source_id": "example-task", "locator": "results"}], "visual": "text", "notes": "Synthetic example: notes repeat the claim.", "audience_need": "none", "talk_time_seconds": 30, "checks": "synthetic"},
+  {"slide_number": 2, "title": "Second deliberately invalid example", "claim": "Synthetic example: this slide has no precise locator.", "sources": [{"source_id": "example-task", "locator": "main text"}], "visual": "text", "notes": "Synthetic example: notes add a transition.", "audience_need": "none", "talk_time_seconds": 30, "checks": "synthetic"}
+]

@@ -1,0 +1,4 @@
+[
+  {"slide_number": 1, "title": "Motivation slide (interface example)", "claim": "Synthetic example: the talk starts from the stated audience decision.", "sources": [{"source_id": "example-task", "locator": "Sec. 1, para 2"}], "visual": "title text", "notes": "Synthetic interface example only; explain why the audience should care before any method.", "audience_need": "why this matters", "talk_time_seconds": 30, "checks": "synthetic"},
+  {"slide_number": 2, "title": "Question slide", "claim": "Synthetic example: the research question is stated once and answered later.", "sources": [{"source_id": "example-task", "locator": "Fig. 1"}], "visual": "question text", "notes": "Synthetic example: point back to this question when presenting the evidence slide.", "audience_need": "what is being asked", "talk_time_seconds": 45, "checks": "synthetic"}
+]
