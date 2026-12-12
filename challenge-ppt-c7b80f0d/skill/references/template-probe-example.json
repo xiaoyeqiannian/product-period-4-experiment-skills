@@ -1,0 +1,8 @@
+{
+  "example": true,
+  "template": "template.pptx",
+  "status": "degraded",
+  "detected": {"layouts": 4, "usable_content_placeholders": 1},
+  "fallback": "reuse the supplied title and content layouts; do not replace the theme",
+  "findings": ["two planned comparison slides require manual layout inspection"]
+}
