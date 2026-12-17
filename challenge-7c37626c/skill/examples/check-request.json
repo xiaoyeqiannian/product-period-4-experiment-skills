@@ -1,0 +1,9 @@
+{
+  "expression": "rho*v**2/2",
+  "substitutions": {
+    "rho": {"value": 1.225, "unit": "kg/m^3"},
+    "v": {"value": 10, "unit": "m/s"}
+  },
+  "expected_unit": "Pa",
+  "intermediates": ["v**2", "rho*v**2"]
+}

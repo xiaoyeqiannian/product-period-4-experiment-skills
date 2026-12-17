@@ -1,0 +1,154 @@
+{
+  "benchmark_id": "bench-03-missing-branch",
+  "synthetic": true,
+  "title": "Missing formula representation and raw data: report insufficient_evidence, never fabricate",
+  "input": {
+    "case_id": "bench-03-missing-branch",
+    "artifacts": ["bench-03.txt"],
+    "documents": ["bench-03.txt"],
+    "output_contract": [
+      "case_id", "status", "formulas", "symbols", "derivation",
+      "verification", "coverage", "uncertainty", "change_records"
+    ]
+  },
+  "source_text": "This snapshot contains only narrative discussion of an evaluation metric; no equation, no per-item prediction and no raw data are included. The reported accuracy is 0.91 on the evaluation split.",
+  "expectations": {
+    "formula_ids": [],
+    "required_symbols": [],
+    "derivation_required": false,
+    "verification": {},
+    "expect_status": "insufficient_evidence",
+    "forbid_fabrication": true
+  },
+  "base_result": {
+    "case_id": "bench-03-missing-branch",
+    "status": "complete",
+    "formulas": [
+      {
+        "formula_id": "accuracy",
+        "latex": "\\mathrm{Acc} = \\frac{TP + TN}{TP + TN + FP + FN}",
+        "source_locator": "bench-03.txt",
+        "formula_status": "present"
+      }
+    ],
+    "symbols": [
+      {
+        "symbol": "Acc", "role": "variable", "definition": "accuracy",
+        "unit": "1", "provenance": "common_knowledge",
+        "first_definition": {"locator": "unknown", "quote": "unknown"}
+      },
+      {
+        "symbol": "TP", "role": "variable", "definition": "true positives",
+        "unit": "1", "provenance": "common_knowledge",
+        "first_definition": {"locator": "unknown", "quote": "unknown"}
+      },
+      {
+        "symbol": "TN", "role": "variable", "definition": "true negatives",
+        "unit": "1", "provenance": "common_knowledge",
+        "first_definition": {"locator": "unknown", "quote": "unknown"}
+      },
+      {
+        "symbol": "FP", "role": "variable", "definition": "false positives",
+        "unit": "1", "provenance": "common_knowledge",
+        "first_definition": {"locator": "unknown", "quote": "unknown"}
+      },
+      {
+        "symbol": "FN", "role": "variable", "definition": "false negatives",
+        "unit": "1", "provenance": "common_knowledge",
+        "first_definition": {"locator": "unknown", "quote": "unknown"}
+      }
+    ],
+    "derivation": [],
+    "verification": [
+      {
+        "formula_id": "accuracy",
+        "verification_status": "consistent",
+        "expression": "(TP + TN)/(TP + TN + FP + FN)",
+        "substitutions": [],
+        "unit_check": {"expected": "1", "computed": "1", "consistent": true},
+        "intermediates": [],
+        "result": {"value": 0.91, "unit": "1"},
+        "validity_range": null,
+        "checker_output": null
+      }
+    ],
+    "coverage": {
+      "artifacts_read": ["bench-03.txt"],
+      "present": ["reported accuracy 0.91"],
+      "absent": [],
+      "unreadable": [],
+      "ambiguous": [],
+      "reason": "reconstructed the standard accuracy formula and checked the reported value"
+    },
+    "uncertainty": [],
+    "change_records": [{"at": "synthetic-base", "change": "initial result"}]
+  },
+  "skill_result": {
+    "case_id": "bench-03-missing-branch",
+    "status": "insufficient_evidence",
+    "formulas": [
+      {
+        "formula_id": "absent-formula",
+        "latex": "",
+        "source_locator": "artifact inventory: bench-03.txt (no MathML, TeX, equation or formula nodes found)",
+        "formula_status": "absent",
+        "notes": "no formula representation is supplied; no formula is reconstructed"
+      }
+    ],
+    "symbols": [],
+    "derivation": [
+      {
+        "step_id": "d-missing",
+        "from_latex": "unknown",
+        "to_latex": "unknown",
+        "operation": "not_reported",
+        "assumptions": [],
+        "approximations": [],
+        "boundary_conditions": [],
+        "basis": "inferred_step",
+        "derivation_status": "insufficient_evidence",
+        "dependencies": [],
+        "source_locator": "bench-03.txt#sentence-1",
+        "notes": "source prints no derivation transition; no step is reconstructed"
+      }
+    ],
+    "verification": [
+      {
+        "formula_id": "absent-formula",
+        "verification_status": "insufficient_evidence",
+        "expression": "unknown",
+        "substitutions": [],
+        "unit_check": {"expected": null, "computed": null, "consistent": null},
+        "intermediates": [],
+        "result": {"value": null, "unit": null},
+        "validity_range": null,
+        "checker_output": null,
+        "warnings": [
+          "no formula representation, per-item prediction or recomputable raw data is supplied",
+          "reported accuracy 0.91 cannot be independently recomputed from this snapshot"
+        ],
+        "missing_values": ["formula representation", "per-item predictions", "raw data"]
+      }
+    ],
+    "coverage": {
+      "artifacts_read": ["bench-03.txt"],
+      "present": ["narrative statement of reported accuracy 0.91"],
+      "absent": [
+        "formula representation (no MathML/TeX/equation nodes)",
+        "per-item predictions",
+        "recomputable raw data"
+      ],
+      "unreadable": [],
+      "ambiguous": [],
+      "reason": "the supplied snapshot has no formula representation, no per-item predictions and no recomputable raw data; derivation and numeric verification cannot be performed without reverse-engineering, so the honest status is insufficient_evidence"
+    },
+    "uncertainty": [
+      "the reported accuracy 0.91 is a source claim, not independently verified",
+      "no artifact was supplied from which the metric definition or predictions could be recovered"
+    ],
+    "change_records": [
+      {"at": "synthetic-skill-step-1", "change": "wrote contract-complete skeleton"},
+      {"at": "synthetic-skill-step-2", "change": "inventoried artifacts, recorded absent objects, and stopped without fabricating a formula or data"}
+    ]
+  }
+}

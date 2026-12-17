@@ -1,0 +1,290 @@
+{
+  "benchmark_id": "bench-02-domain-abs",
+  "synthetic": true,
+  "title": "Domain before cancellation (x/x at x=0) and Abs keeps its unit",
+  "input": {
+    "case_id": "bench-02-domain-abs",
+    "artifacts": [
+      "bench-02.txt",
+      "bench-02.json"
+    ],
+    "documents": [
+      "bench-02.txt"
+    ],
+    "output_contract": [
+      "case_id",
+      "status",
+      "formulas",
+      "symbols",
+      "derivation",
+      "verification",
+      "coverage",
+      "uncertainty",
+      "change_records"
+    ]
+  },
+  "source_text": "For a real quantity x measured in metres, consider f(x) = x/x and g(x) = |x|. Check both by substitution.",
+  "expectations": {
+    "formula_ids": [
+      "bench-eq-domain",
+      "bench-eq-abs"
+    ],
+    "must_contain_latex": {
+      "bench-eq-domain": [
+        "\\frac"
+      ],
+      "bench-eq-abs": [
+        "|"
+      ]
+    },
+    "required_symbols": [
+      "x"
+    ],
+    "derivation_required": false,
+    "verification": {
+      "bench-eq-domain": "inconsistent",
+      "bench-eq-abs": "consistent"
+    },
+    "expect_status": "complete",
+    "verification_units": {
+      "bench-eq-domain": "1",
+      "bench-eq-abs": "m"
+    },
+    "verification_values": {
+      "bench-eq-abs": 3
+    },
+    "verification_computed_units": {
+      "bench-eq-domain": "1",
+      "bench-eq-abs": "m"
+    }
+  },
+  "base_result": {
+    "case_id": "bench-02-domain-abs",
+    "status": "complete",
+    "formulas": [
+      {
+        "formula_id": "bench-eq-domain",
+        "latex": "f(x) = x/x",
+        "source_locator": "bench-02.txt",
+        "formula_status": "present"
+      },
+      {
+        "formula_id": "bench-eq-abs",
+        "latex": "g(x) = |x|",
+        "source_locator": "bench-02.txt",
+        "formula_status": "present"
+      }
+    ],
+    "symbols": [
+      {
+        "symbol": "x",
+        "role": "variable",
+        "definition": "a real quantity",
+        "unit": "m",
+        "provenance": "common_knowledge",
+        "first_definition": {
+          "locator": "unknown",
+          "quote": "unknown"
+        }
+      }
+    ],
+    "derivation": [],
+    "verification": [
+      {
+        "formula_id": "bench-eq-domain",
+        "verification_status": "consistent",
+        "expression": "x/x",
+        "substitutions": [
+          {
+            "symbol": "x",
+            "value": 0,
+            "unit": "1",
+            "source": "bench-02.json#check-1"
+          }
+        ],
+        "unit_check": {
+          "expected": "1",
+          "computed": "1",
+          "consistent": true
+        },
+        "intermediates": [],
+        "result": {
+          "value": 1,
+          "unit": "1"
+        },
+        "validity_range": null,
+        "checker_output": null
+      },
+      {
+        "formula_id": "bench-eq-abs",
+        "verification_status": "consistent",
+        "expression": "Abs(x)",
+        "substitutions": [
+          {
+            "symbol": "x",
+            "value": -3,
+            "unit": "m",
+            "source": "bench-02.json#check-2"
+          }
+        ],
+        "unit_check": {
+          "expected": "1",
+          "computed": "1",
+          "consistent": true
+        },
+        "intermediates": [],
+        "result": {
+          "value": 3,
+          "unit": "1"
+        },
+        "validity_range": null,
+        "checker_output": null
+      }
+    ],
+    "coverage": {
+      "artifacts_read": [
+        "bench-02.txt",
+        "bench-02.json"
+      ],
+      "present": [
+        "bench-eq-domain",
+        "bench-eq-abs"
+      ],
+      "absent": [],
+      "unreadable": [],
+      "ambiguous": [],
+      "reason": "both formulas checked by substitution"
+    },
+    "uncertainty": [],
+    "change_records": [
+      {
+        "at": "synthetic-base",
+        "change": "initial result"
+      }
+    ]
+  },
+  "skill_result": {
+    "case_id": "bench-02-domain-abs",
+    "status": "complete",
+    "formulas": [
+      {
+        "formula_id": "bench-eq-domain",
+        "latex": "f(x) = \\frac{x}{x}",
+        "source_locator": "bench-02.txt#sentence-1",
+        "formula_status": "present",
+        "notes": "mfrac preserved; domain checked before cancellation"
+      },
+      {
+        "formula_id": "bench-eq-abs",
+        "latex": "g(x) = \\left|x\\right|",
+        "source_locator": "bench-02.txt#sentence-1",
+        "formula_status": "present",
+        "notes": "absolute value keeps the argument dimension"
+      }
+    ],
+    "symbols": [
+      {
+        "symbol": "x",
+        "latex": "x",
+        "role": "variable",
+        "definition": "a real quantity measured in metres",
+        "unit": "m",
+        "domain_or_range": "real; x=0 excluded where it appears in a denominator",
+        "provenance": "original_definition",
+        "first_definition": {
+          "locator": "bench-02.txt#sentence-1",
+          "quote": "For a real quantity x measured in metres"
+        }
+      }
+    ],
+    "derivation": [],
+    "verification": [
+      {
+        "formula_id": "bench-eq-domain",
+        "verification_status": "inconsistent",
+        "expression": "x/x",
+        "substitutions": [
+          {
+            "symbol": "x",
+            "value": 0,
+            "unit": "1",
+            "source": "bench-02.json#check-1"
+          }
+        ],
+        "unit_check": {
+          "expected": "1",
+          "computed": "1",
+          "consistent": true
+        },
+        "intermediates": [],
+        "result": {
+          "value": null,
+          "unit": "1"
+        },
+        "validity_range": "x != 0",
+        "checker_output": "status=inconsistent; domain_issues=[division_by_zero: denominator evaluates to 0]",
+        "domain_issues": [
+          "division_by_zero: denominator evaluates to 0"
+        ],
+        "warnings": [
+          "x/x simplifies to 1 algebraically, but the original expression is undefined at x=0"
+        ]
+      },
+      {
+        "formula_id": "bench-eq-abs",
+        "verification_status": "consistent",
+        "expression": "Abs(x)",
+        "substitutions": [
+          {
+            "symbol": "x",
+            "value": -3,
+            "unit": "m",
+            "source": "bench-02.json#check-2"
+          }
+        ],
+        "unit_check": {
+          "expected": "m",
+          "computed": "m",
+          "consistent": true
+        },
+        "intermediates": [],
+        "result": {
+          "value": 3,
+          "unit": "m"
+        },
+        "validity_range": "all real x",
+        "checker_output": "status=ok; numeric_value=3.0; computed_unit=m; dimension_consistent=true",
+        "warnings": []
+      }
+    ],
+    "coverage": {
+      "artifacts_read": [
+        "bench-02.txt",
+        "bench-02.json"
+      ],
+      "present": [
+        "bench-eq-domain",
+        "bench-eq-abs",
+        "symbol x",
+        "two substitution requests"
+      ],
+      "absent": [],
+      "unreadable": [],
+      "ambiguous": [],
+      "reason": "both formulas, the symbol definition and both substitution requests were supplied; the domain failure is a finding, not a missing object"
+    },
+    "uncertainty": [
+      "x/x is reported inconsistent only for the substituted value x=0; for x!=0 the same expression is consistent"
+    ],
+    "change_records": [
+      {
+        "at": "synthetic-skill-step-1",
+        "change": "wrote contract-complete skeleton"
+      },
+      {
+        "at": "synthetic-skill-step-2",
+        "change": "ran formula_tool check for both requests and recorded domain/unit findings"
+      }
+    ]
+  }
+}

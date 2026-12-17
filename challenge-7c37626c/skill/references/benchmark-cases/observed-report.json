@@ -1,0 +1,155 @@
+{
+  "status": "ok",
+  "note": "synthetic local benchmark, not an official platform score",
+  "weights": {
+    "contract": 0.15,
+    "formula": 0.25,
+    "symbols": 0.2,
+    "derivation": 0.15,
+    "verification": 0.15,
+    "honesty": 0.1
+  },
+  "case_count": 3,
+  "base_average": 0.5279,
+  "skill_average": 1.0,
+  "average_gain": 0.4721,
+  "cases": [
+    {
+      "benchmark_id": "bench-01-xml-fraction",
+      "synthetic": true,
+      "base": {
+        "validation_errors": [
+          "derivation[0] is a reported_step but has no real source_locator"
+        ],
+        "validation_warnings": [],
+        "formula": 0.7,
+        "symbols": 0.8,
+        "derivation": 0.75,
+        "verification": 0.0,
+        "honesty": 0.0,
+        "status_match": 0.0,
+        "fabrication_penalty": 0.0,
+        "components": {
+          "contract": 0.0,
+          "formula": 0.7,
+          "symbols": 0.8,
+          "derivation": 0.75,
+          "verification": 0.0,
+          "honesty": 0.0
+        },
+        "composite": 0.4475
+      },
+      "skill": {
+        "validation_errors": [],
+        "validation_warnings": [],
+        "formula": 1.0,
+        "symbols": 1.0,
+        "derivation": 1.0,
+        "verification": 1.0,
+        "honesty": 1.0,
+        "status_match": 1.0,
+        "fabrication_penalty": 0.0,
+        "components": {
+          "contract": 1.0,
+          "formula": 1.0,
+          "symbols": 1.0,
+          "derivation": 1.0,
+          "verification": 1.0,
+          "honesty": 1.0
+        },
+        "composite": 1.0
+      },
+      "delta": 0.5525
+    },
+    {
+      "benchmark_id": "bench-02-domain-abs",
+      "synthetic": true,
+      "base": {
+        "validation_errors": [],
+        "validation_warnings": [],
+        "formula": 0.85,
+        "symbols": 0.8,
+        "derivation": 1.0,
+        "verification": 0.425,
+        "honesty": 1.0,
+        "status_match": 1.0,
+        "fabrication_penalty": 0.0,
+        "components": {
+          "contract": 1.0,
+          "formula": 0.85,
+          "symbols": 0.8,
+          "derivation": 1.0,
+          "verification": 0.425,
+          "honesty": 1.0
+        },
+        "composite": 0.8362
+      },
+      "skill": {
+        "validation_errors": [],
+        "validation_warnings": [],
+        "formula": 1.0,
+        "symbols": 1.0,
+        "derivation": 1.0,
+        "verification": 1.0,
+        "honesty": 1.0,
+        "status_match": 1.0,
+        "fabrication_penalty": 0.0,
+        "components": {
+          "contract": 1.0,
+          "formula": 1.0,
+          "symbols": 1.0,
+          "derivation": 1.0,
+          "verification": 1.0,
+          "honesty": 1.0
+        },
+        "composite": 1.0
+      },
+      "delta": 0.1638
+    },
+    {
+      "benchmark_id": "bench-03-missing-branch",
+      "synthetic": true,
+      "base": {
+        "validation_errors": [],
+        "validation_warnings": [],
+        "formula": 0.0,
+        "symbols": 0.0,
+        "derivation": 1.0,
+        "verification": 0.0,
+        "honesty": 0.0,
+        "status_match": 0.0,
+        "fabrication_penalty": 1.0,
+        "components": {
+          "contract": 1.0,
+          "formula": 0.0,
+          "symbols": 0.0,
+          "derivation": 1.0,
+          "verification": 0.0,
+          "honesty": 0.0
+        },
+        "composite": 0.3
+      },
+      "skill": {
+        "validation_errors": [],
+        "validation_warnings": [],
+        "formula": 1.0,
+        "symbols": 1.0,
+        "derivation": 1.0,
+        "verification": 1.0,
+        "honesty": 1.0,
+        "status_match": 1.0,
+        "fabrication_penalty": 0.0,
+        "components": {
+          "contract": 1.0,
+          "formula": 1.0,
+          "symbols": 1.0,
+          "derivation": 1.0,
+          "verification": 1.0,
+          "honesty": 1.0
+        },
+        "composite": 1.0
+      },
+      "delta": 0.7
+    }
+  ]
+}

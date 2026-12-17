@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<article xmlns="http://www.w3.org/1998/Math/MathML">
+  <body>
+    <disp-formula id="demo-eq-1">
+      <label>(1)</label>
+      <math xmlns="http://www.w3.org/1998/Math/MathML">
+        <semantics>
+          <mrow>
+            <mi>p</mi>
+            <mo>=</mo>
+            <mfrac>
+              <mrow>
+                <mi>ρ</mi>
+                <msup>
+                  <mi>v</mi>
+                  <mn>2</mn>
+                </msup>
+              </mrow>
+              <mn>2</mn>
+            </mfrac>
+          </mrow>
+          <annotation encoding="application/x-tex">p = \frac{\rho v^{2}}{2}</annotation>
+        </semantics>
+      </math>
+    </disp-formula>
+  </body>
+</article>

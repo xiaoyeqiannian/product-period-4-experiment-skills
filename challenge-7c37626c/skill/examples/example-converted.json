@@ -1,0 +1,45 @@
+{
+  "status": "ok",
+  "source_artifact": "examples/example-mathml.xml",
+  "formula_count": 1,
+  "formulas": [
+    {
+      "formula_id": "demo-eq-1",
+      "source_id": "demo-eq-1",
+      "math_id": null,
+      "display_number": "(1)",
+      "xml_path": "/article[1]/body[1]/disp-formula[1]",
+      "latex": "p = \\frac{\\rho {v}^{2}}{2}",
+      "formula_status": "present",
+      "representations": [
+        {
+          "kind": "mathml",
+          "math_id": null,
+          "latex": "p = \\frac{\\rho {v}^{2}}{2}"
+        }
+      ],
+      "annotations": [
+        {
+          "kind": "annotation",
+          "encoding": "application/x-tex",
+          "text": "p = \\frac{\\rho v^{2}}{2}"
+        }
+      ],
+      "annotation_relations": [
+        {
+          "match": "same_tokens",
+          "same_order": true
+        }
+      ],
+      "annotation_conflict": false,
+      "phantom_present": false,
+      "invisible_operator_codes": [],
+      "notes": ""
+    }
+  ],
+  "duplicate_source_ids": [],
+  "phantom_ranges": [],
+  "invisible_operator_codes": [],
+  "unknown_tags": [],
+  "notes": []
+}

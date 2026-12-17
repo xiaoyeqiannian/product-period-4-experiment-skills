@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "expression": "rho*v**2/2",
+  "numeric_value": 61.25,
+  "finite": true,
+  "computed_unit": "kg/(m*s^2)",
+  "derived_unit_equivalents": [
+    "Pa"
+  ],
+  "expected_unit": "Pa",
+  "dimension_consistent": true,
+  "value_in_expected_unit": 61.25,
+  "converted_value": 61.25,
+  "converted_unit": "Pa",
+  "expected_unit_scale": 1.0,
+  "expected_value": null,
+  "value_consistent": null,
+  "value_relative_error": null,
+  "domain_valid": true,
+  "domain_issues": [],
+  "dimension_issues": [],
+  "internal_dimension_issues": [],
+  "numeric_value_suppressed": false,
+  "unit_unknown": [],
+  "unit_conversions": [],
+  "implicit_constants": [],
+  "intermediates": [
+    {
+      "label": "v**2",
+      "status": "ok",
+      "value": 100.0,
+      "computed_unit": "m^2/(s^2)",
+      "error": null
+    },
+    {
+      "label": "rho*v**2",
+      "status": "ok",
+      "value": 122.5,
+      "computed_unit": "kg/(m*s^2)",
+      "error": null
+    }
+  ],
+  "warnings": [],
+  "missing_values": [],
+  "missing_units": [],
+  "unknown_units": [],
+  "errors": []
+}

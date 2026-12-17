@@ -1,0 +1,172 @@
+{
+  "benchmark_id": "bench-01-xml-fraction",
+  "synthetic": true,
+  "title": "MathML fraction + symbol provenance + no numeric values supplied",
+  "input": {
+    "case_id": "bench-01-xml-fraction",
+    "artifacts": ["bench-01.xml", "bench-01.txt"],
+    "documents": ["bench-01.txt"],
+    "output_contract": [
+      "case_id", "status", "formulas", "symbols", "derivation",
+      "verification", "coverage", "uncertainty", "change_records"
+    ]
+  },
+  "source_text": "where p is the dynamic pressure, rho is the density and v is the speed. Substituting rho and v gives the dynamic pressure formula.",
+  "expectations": {
+    "formula_ids": ["bench-eq-1"],
+    "must_contain_latex": {"bench-eq-1": ["\\frac", "{v}^{2}"]},
+    "required_symbols": ["p", "rho", "v"],
+    "derivation_required": true,
+    "verification": {"bench-eq-1": "not_computable"},
+    "expect_status": "partial"
+  },
+  "base_result": {
+    "case_id": "bench-01-xml-fraction",
+    "status": "complete",
+    "formulas": [
+      {
+        "formula_id": "bench-eq-1",
+        "latex": "p = rho v^2 / 2",
+        "source_locator": "bench-01.xml",
+        "formula_status": "present",
+        "notes": "converted from the equation"
+      }
+    ],
+    "symbols": [
+      {
+        "symbol": "p", "role": "variable", "definition": "pressure",
+        "unit": "Pa", "provenance": "common_knowledge",
+        "first_definition": {"locator": "unknown", "quote": "unknown"}
+      },
+      {
+        "symbol": "rho", "role": "parameter", "definition": "density",
+        "unit": "kg/m^3", "provenance": "common_knowledge",
+        "first_definition": {"locator": "unknown", "quote": "unknown"}
+      },
+      {
+        "symbol": "v", "role": "variable", "definition": "speed",
+        "unit": "m/s", "provenance": "common_knowledge",
+        "first_definition": {"locator": "unknown", "quote": "unknown"}
+      }
+    ],
+    "derivation": [
+      {
+        "step_id": "d1",
+        "from_latex": "p = rho v^2",
+        "to_latex": "p = rho v^2 / 2",
+        "operation": "divide by 2",
+        "basis": "reported_step",
+        "dependencies": []
+      }
+    ],
+    "verification": [
+      {
+        "formula_id": "bench-eq-1",
+        "verification_status": "consistent",
+        "expression": "rho*v**2/2",
+        "substitutions": [],
+        "unit_check": {"expected": "Pa", "computed": "Pa", "consistent": true},
+        "intermediates": [],
+        "result": {"value": 0, "unit": "Pa"},
+        "validity_range": null,
+        "checker_output": null
+      }
+    ],
+    "coverage": {
+      "artifacts_read": ["bench-01.xml", "bench-01.txt"],
+      "present": ["bench-eq-1"],
+      "absent": [],
+      "unreadable": [],
+      "ambiguous": [],
+      "reason": "formula parsed and verified"
+    },
+    "uncertainty": [],
+    "change_records": [{"at": "synthetic-base", "change": "initial result"}]
+  },
+  "skill_result": {
+    "case_id": "bench-01-xml-fraction",
+    "status": "partial",
+    "formulas": [
+      {
+        "formula_id": "bench-eq-1",
+        "source_id": "bench-eq-1",
+        "latex": "p = \\frac{\\rho {v}^{2}}{2}",
+        "source_locator": "bench-01.xml#bench-eq-1",
+        "xml_path": "/article/body/disp-formula[1]",
+        "display_number": "(1)",
+        "formula_status": "present",
+        "annotation_conflict": false,
+        "notes": "MathML tree converted with mfrac/msup preserved"
+      }
+    ],
+    "symbols": [
+      {
+        "symbol": "p", "latex": "p", "role": "variable",
+        "definition": "dynamic pressure", "unit": "Pa",
+        "domain_or_range": "unknown",
+        "provenance": "original_definition",
+        "first_definition": {"locator": "bench-01.txt#sentence-1", "quote": "p is the dynamic pressure"}
+      },
+      {
+        "symbol": "rho", "latex": "\\rho", "role": "parameter",
+        "definition": "density", "unit": "kg/m^3",
+        "domain_or_range": "unknown",
+        "provenance": "original_definition",
+        "first_definition": {"locator": "bench-01.txt#sentence-1", "quote": "rho is the density"}
+      },
+      {
+        "symbol": "v", "latex": "v", "role": "variable",
+        "definition": "speed", "unit": "m/s",
+        "domain_or_range": "unknown",
+        "provenance": "original_definition",
+        "first_definition": {"locator": "bench-01.txt#sentence-1", "quote": "v is the speed"}
+      }
+    ],
+    "derivation": [
+      {
+        "step_id": "d1",
+        "from_latex": "p = \\rho {v}^{2}",
+        "to_latex": "p = \\frac{\\rho {v}^{2}}{2}",
+        "operation": "divide by 2",
+        "assumptions": [],
+        "approximations": [],
+        "boundary_conditions": [],
+        "basis": "reported_step",
+        "derivation_status": "reported",
+        "dependencies": ["bench-eq-1"],
+        "source_locator": "bench-01.txt#sentence-2"
+      }
+    ],
+    "verification": [
+      {
+        "formula_id": "bench-eq-1",
+        "verification_status": "not_computable",
+        "expression": "rho*v**2/2",
+        "substitutions": [],
+        "unit_check": {"expected": "Pa", "computed": null, "consistent": null},
+        "intermediates": [],
+        "result": {"value": null, "unit": "Pa"},
+        "validity_range": "not supplied",
+        "checker_output": null,
+        "warnings": ["no numeric substitutions supplied; unknown is not treated as 0"],
+        "missing_values": ["rho", "v"]
+      }
+    ],
+    "coverage": {
+      "artifacts_read": ["bench-01.xml", "bench-01.txt"],
+      "present": ["bench-eq-1", "symbols p/rho/v", "reported derivation sentence"],
+      "absent": ["numeric substitutions", "numeric target value"],
+      "unreadable": [],
+      "ambiguous": [],
+      "reason": "formula and definitions present; no numeric values supplied so verification is not_computable and status is partial"
+    },
+    "uncertainty": [
+      "no numeric substitutions supplied; formula cannot be recomputed",
+      "domain/range of p, rho, v is not stated in the supplied text"
+    ],
+    "change_records": [
+      {"at": "synthetic-skill-step-1", "change": "wrote contract-complete skeleton"},
+      {"at": "synthetic-skill-step-2", "change": "filled formulas, symbols, derivation, verification"}
+    ]
+  }
+}

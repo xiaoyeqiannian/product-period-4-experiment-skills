@@ -1,0 +1,486 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Formula Parse, Explain, and Verify result (v3)",
+  "type": "object",
+  "required": [
+    "case_id",
+    "status",
+    "formulas",
+    "symbols",
+    "derivation",
+    "verification",
+    "coverage",
+    "uncertainty",
+    "change_records"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "case_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "enum": [
+        "complete",
+        "partial",
+        "insufficient_evidence",
+        "input_error"
+      ]
+    },
+    "formulas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "formula_id",
+          "latex",
+          "source_locator",
+          "formula_status"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "formula_id": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "latex": {
+            "type": "string"
+          },
+          "source_locator": {
+            "type": "string"
+          },
+          "xml_path": {
+            "type": "string"
+          },
+          "display_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "formula_status": {
+            "enum": [
+              "present",
+              "absent",
+              "unreadable",
+              "ambiguous"
+            ]
+          },
+          "annotation_conflict": {
+            "type": "boolean"
+          },
+          "annotations": {
+            "type": "array"
+          },
+          "annotation_relations": {
+            "type": "array"
+          },
+          "phantom_present": {
+            "type": "boolean"
+          },
+          "invisible_operator_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "symbols": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "symbol",
+          "role",
+          "definition",
+          "unit",
+          "provenance",
+          "first_definition"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "symbol": {
+            "type": "string"
+          },
+          "latex": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "variable",
+              "parameter",
+              "operator",
+              "index",
+              "constant"
+            ]
+          },
+          "definition": {
+            "type": "string"
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "domain_or_range": {
+            "type": "string"
+          },
+          "first_definition": {
+            "type": "object",
+            "required": [
+              "locator"
+            ],
+            "additionalProperties": true,
+            "properties": {
+              "locator": {
+                "type": "string"
+              },
+              "quote": {
+                "type": "string"
+              }
+            }
+          },
+          "provenance": {
+            "enum": [
+              "original_definition",
+              "contextual_inference",
+              "common_knowledge",
+              "unknown"
+            ]
+          }
+        }
+      }
+    },
+    "derivation": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "step_id",
+          "from_latex",
+          "to_latex",
+          "operation",
+          "basis",
+          "dependencies"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "step_id": {
+            "type": "string"
+          },
+          "from_latex": {
+            "type": "string"
+          },
+          "to_latex": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "assumptions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "approximations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "boundary_conditions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "basis": {
+            "enum": [
+              "reported_step",
+              "inferred_step"
+            ]
+          },
+          "derivation_status": {
+            "enum": [
+              "reported",
+              "inferred",
+              "insufficient_evidence"
+            ]
+          },
+          "dependencies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "source_locator": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "verification": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "formula_id",
+          "verification_status",
+          "expression",
+          "substitutions",
+          "unit_check",
+          "result"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "formula_id": {
+            "type": "string"
+          },
+          "verification_status": {
+            "enum": [
+              "consistent",
+              "inconsistent",
+              "not_computable",
+              "insufficient_evidence"
+            ]
+          },
+          "expression": {
+            "type": "string"
+          },
+          "substitutions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "symbol",
+                "value",
+                "unit",
+                "source"
+              ],
+              "additionalProperties": true,
+              "properties": {
+                "symbol": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": [
+                    "number",
+                    "string",
+                    "null"
+                  ]
+                },
+                "unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "source": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "unit_check": {
+            "type": "object",
+            "required": [
+              "expected",
+              "computed",
+              "consistent"
+            ],
+            "additionalProperties": true,
+            "properties": {
+              "expected": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "computed": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "consistent": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              }
+            }
+          },
+          "intermediates": {
+            "type": "array"
+          },
+          "result": {
+            "type": "object",
+            "required": [
+              "value",
+              "unit"
+            ],
+            "additionalProperties": true,
+            "properties": {
+              "value": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "unit": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "numeric_value": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "computed_unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dimension_consistent": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "value_in_expected_unit": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "converted_value": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "converted_unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "domain_issues": {
+            "type": "array"
+          },
+          "dimension_issues": {
+            "type": "array"
+          },
+          "warnings": {
+            "type": "array"
+          },
+          "checker_output": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "validity_range": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "required": [
+        "artifacts_read",
+        "present",
+        "absent",
+        "unreadable",
+        "reason",
+        "ambiguous"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "artifacts_read": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "present": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "absent": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unreadable": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reason": {
+          "type": "string"
+        },
+        "ambiguous": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "uncertainty": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "change_records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "at",
+          "change"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "change": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
