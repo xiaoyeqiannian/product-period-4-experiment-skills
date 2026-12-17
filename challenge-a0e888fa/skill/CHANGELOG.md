@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.0
+
+- Discover and merge external structured rule files under `/input` (`workorder.json`, `qc_rules.json`, `units.json`, field-keyed unit/QC maps, YAML/JSON wrappers) into the same plan as `case.json` rules; scalar `min`/`max` dictionary rules are now honored.
+- Dictionary alias support (`aliases`, `alias`, `name_en`, `label`, `code`, `variable`, ...) for header alignment, workorder field references, QC/unit/conversion matching, and metric names (both `<field>_mean` and `mean_<field>`/`<field>_avg` styles).
+- Reject CJK mojibake repairs that would turn legitimate short Chinese text into non-CJK or rare-CJK characters (guards accidental GBK-byte UTF-8 collisions).
+- Added probe K covering external rule files + alias dictionary + reverse metric names; all 7 original fixtures and 10 boundary probes pass `verify_outputs.py`.
+
 ## 2.1.0
 
 - Header handling: trim whitespace, parse units from `name (unit)`/`name [unit]` headers, align headers to data-dictionary canonical names, and detect/re-align single- or multi-cell caption rows (including XLSX/XLS and dictionary-guided re-alignment).

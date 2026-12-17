@@ -71,9 +71,12 @@ def _align_headers_to_dictionary(table, dictionary):
         return table
     dict_by_norm = {}
     dict_by_base = {}
-    for k in dictionary:
+    for k, rule in dictionary.items():
         dict_by_norm.setdefault(_norm_key(k), k)
         dict_by_base.setdefault(_base_key(k), k)
+        for alias in (rule.get('aliases') or []) if isinstance(rule, dict) else []:
+            dict_by_norm.setdefault(_norm_key(alias), k)
+            dict_by_base.setdefault(_base_key(alias), k)
     new_headers = []
     mapping = list(table.get('header_mapping') or [])
     header_units = {}
@@ -210,7 +213,14 @@ def _field_rule_from_dict(name, meta):
         rule['missing_token_map'] = {str(k): str(v) for k, v in meta['missing_token_map'].items()}
     for rk in ('min', 'max', 'minimum', 'maximum', 'allowed_range', 'valid_range', 'range', 'qc', 'qc_range', 'qc_bounds', 'bounds'):
         if rk in meta:
-            lo, hi, incl = _parse_range(meta[rk])
+            val = meta[rk]
+            if rk in ('min', 'minimum') and not isinstance(val, (dict, list, tuple)):
+                rule.setdefault('qc_min', str(val))
+                continue
+            if rk in ('max', 'maximum') and not isinstance(val, (dict, list, tuple)):
+                rule.setdefault('qc_max', str(val))
+                continue
+            lo, hi, incl = _parse_range(val)
             if lo is not None and 'qc_min' not in rule:
                 rule['qc_min'] = lo
             if hi is not None and 'qc_max' not in rule:
@@ -231,6 +241,16 @@ def _field_rule_from_dict(name, meta):
         rule['key_mode'] = meta['key_mode']
     if meta.get('role') in ('id', 'identifier', 'key', 'primary_key'):
         rule['type'] = 'id'
+    aliases = []
+    for ak in ('aliases', 'alias', 'name_en', 'english', 'english_name', 'label_en',
+               'name_zh', 'chinese_name', 'label', 'code', 'variable', 'key'):
+        val = meta.get(ak)
+        if isinstance(val, str) and val.strip():
+            aliases.append(val.strip())
+        elif isinstance(val, (list, tuple)):
+            aliases.extend(str(x).strip() for x in val if str(x).strip())
+    if aliases:
+        rule['aliases'] = sorted(set(aliases))
     if meta.get('primary_key') is True:
         rule['key_mode'] = rule.get('key_mode', 'trim')
     return rule
@@ -299,6 +319,108 @@ def _workorder_text(case, input_dir, task_text):
     return '\n'.join(parts)
 
 
+_RULE_FILE_RE = re.compile(
+    r'work.?order|cleaning|rules?|qc|quality|limits?|ranges?|units?|metrics?|'
+    r'instruction|missing|清洗|工单|质控|单位|规则|限值|范围', re.I)
+_RULE_OBJ_KEYS = {
+    'unit_conversions', 'conversions', 'units', 'unit', 'unit_map', 'unit_rules',
+    'qc_limits', 'qc_bounds', 'valid_ranges', 'qc', 'qc_rules', 'ranges', 'limits',
+    'missing_tokens', 'missing_codes', 'missing_values', 'missing',
+    'duplicate', 'deduplicate', 'dedupe', 'primary_key', 'primary_keys', 'unique_key',
+    'rounding', 'round', 'date_system', 'fields', 'field_rules',
+}
+_FIELD_META_KEYS = {
+    'unit', 'source_unit', 'unit_raw', 'target_unit', 'to_unit', 'from_unit',
+    'min', 'max', 'minimum', 'maximum', 'qc', 'range', 'valid_range', 'bounds',
+    'missing_tokens', 'missing_codes', 'missing', 'type', 'dtype', 'data_type',
+    'rounding_digits', 'rounding_mode', 'aliases', 'alias', 'name_en', 'english',
+    'label', 'code', 'key_mode', 'role', 'primary_key', 'decimal_style', 'quantity',
+}
+
+
+def _load_rule_obj(path):
+    text, _ = L.decode_bytes(Path(path).read_bytes())
+    if Path(path).suffix.lower() == '.json':
+        return json.loads(text)
+    try:
+        import yaml  # type: ignore
+        return yaml.safe_load(text)
+    except Exception:
+        return None
+
+
+def _merge_rule_object(wo, obj, label):
+    """Merge an external structured rule object into the workorder dict."""
+    if not isinstance(obj, dict):
+        return
+    for wrap in ('workorder', 'work_order', 'cleaning_rules', 'rules'):
+        if isinstance(obj.get(wrap), dict) and set(obj.keys()) <= {wrap}:
+            obj = obj[wrap]
+            break
+    # Normalize common wrapper key names.
+    if isinstance(obj.get('qc_rules'), dict) and 'qc_limits' not in obj:
+        obj = dict(obj); obj['qc_limits'] = obj['qc_rules']
+    if isinstance(obj.get('unit_rules'), dict) and 'units' not in obj:
+        obj = dict(obj); obj['units'] = obj['unit_rules']
+    if isinstance(obj.get('unit_map'), dict) and 'units' not in obj:
+        obj = dict(obj); obj['units'] = obj['unit_map']
+    if isinstance(obj.get('limits'), dict) and 'qc_limits' not in obj:
+        obj = dict(obj); obj['qc_limits'] = obj['limits']
+    field_map = {}
+    for k, v in obj.items():
+        if k in _RULE_OBJ_KEYS:
+            continue
+        if isinstance(v, dict) and any(x in v for x in _FIELD_META_KEYS):
+            field_map[k] = v
+    for k in ('fields', 'field_rules'):
+        if isinstance(obj.get(k), dict):
+            for f, v in obj[k].items():
+                if isinstance(v, dict):
+                    field_map.setdefault(f, {}).update(v)
+                elif isinstance(v, str):
+                    field_map.setdefault(f, {})['type'] = v
+    # Shorthand field->scalar maps for unit / QC files.
+    scalar_fields = [k for k, v in obj.items() if k not in _RULE_OBJ_KEYS and isinstance(v, (str, int, float, list, tuple))]
+    if scalar_fields and re.search(r'unit|单位', label, re.I) and all(isinstance(obj[k], str) for k in scalar_fields):
+        for k in scalar_fields:
+            field_map.setdefault(k, {})['unit'] = obj[k]
+    if scalar_fields and re.search(r'qc|limit|range|质控|限值|范围', label, re.I):
+        for k in scalar_fields:
+            v = obj[k]
+            if isinstance(v, (list, tuple)) and len(v) == 2:
+                field_map.setdefault(k, {})['range'] = list(v)
+            elif isinstance(v, str) and re.search(r'[-+0-9].*(?:,|~|to|至|-).*[-+0-9]', v):
+                field_map.setdefault(k, {})['range'] = v
+    if field_map:
+        wo.setdefault('fields', {})
+        for f, v in field_map.items():
+            wo['fields'].setdefault(f, {}).update(v)
+    for k, v in obj.items():
+        if k not in _RULE_OBJ_KEYS or k in ('fields', 'field_rules'):
+            continue
+        if k in ('units', 'unit', 'unit_map', 'unit_rules'):
+            if isinstance(v, dict):
+                for f, spec in v.items():
+                    if isinstance(spec, str):
+                        field_map.setdefault(f, {})['unit'] = spec
+                    elif isinstance(spec, dict):
+                        field_map.setdefault(f, {}).update(spec)
+            continue
+        if k == 'conversions':
+            k = 'unit_conversions'
+        if k not in wo:
+            wo[k] = v
+        elif isinstance(wo[k], dict) and isinstance(v, dict):
+            for kk, vv in v.items():
+                wo[k].setdefault(kk, vv)
+        elif isinstance(wo[k], list) and isinstance(v, list):
+            wo[k] = wo[k] + v
+    if field_map:
+        wo.setdefault('fields', {})
+        for f, v in field_map.items():
+            wo['fields'].setdefault(f, {}).update(v)
+
+
 def _extract_workorder_rules(case, input_dir, task_text, headers_by_table):
     """Best-effort extraction of explicit rules; every rule carries an evidence quote."""
     rules = {'unit_conversions': [], 'qc_bounds': [], 'missing_tokens': [], 'duplicate': None,
@@ -325,6 +447,20 @@ def _extract_workorder_rules(case, input_dir, task_text, headers_by_table):
     if isinstance(case.get('field_rules'), dict):
         wo = dict(wo or {})
         wo.setdefault('fields', case['field_rules'])
+    # External structured rule files (e.g. qc_rules.json, units.json, workorder.json).
+    if input_dir is not None:
+        for p in sorted(Path(input_dir).rglob('*')):
+            if not p.is_file() or p.suffix.lower() not in ('.json', '.yaml', '.yml'):
+                continue
+            if p.name.lower() in ('case.json', 'task.md') or not _RULE_FILE_RE.search(p.name):
+                continue
+            try:
+                obj = _load_rule_obj(p)
+            except Exception:
+                continue
+            if isinstance(obj, dict):
+                wo = wo or {}
+                _merge_rule_object(wo, obj, p.name)
     if wo:
         unit_specs = wo.get('unit_conversions') or wo.get('conversions') or []
         if isinstance(unit_specs, dict):
@@ -661,6 +797,25 @@ def _realign_header_row(table, dictionary):
     return new
 
 
+def _resolve_field_ref(fields, fname):
+    """Resolve a workorder field reference to plan field names, using dictionary aliases."""
+    if not fname:
+        return []
+    if fname in fields:
+        return [fname]
+    norm = _norm_key(fname)
+    base = _base_key(fname)
+    matches = []
+    for h, r in fields.items():
+        keys = {_norm_key(h), _base_key(h)}
+        for a in (r.get('aliases') or []) if isinstance(r, dict) else []:
+            keys.add(_norm_key(a))
+            keys.add(_base_key(a))
+        if norm in keys or (base and base in keys):
+            matches.append(h)
+    return matches
+
+
 def build_plan(case, input_dir, tables, dictionary, task_text):
     headers_by_table = {name: t['headers'] for name, t in tables.items()}
     wo_rules = _extract_workorder_rules(case, input_dir, task_text, headers_by_table)
@@ -701,9 +856,12 @@ def build_plan(case, input_dir, tables, dictionary, task_text):
     # Map dictionary names to actual headers (exact / normalized / base without unit suffix).
     dict_by_norm = {}
     dict_by_base = {}
-    for k in dictionary:
+    for k, rule in dictionary.items():
         dict_by_norm.setdefault(_norm_key(k), k)
         dict_by_base.setdefault(_base_key(k), k)
+        for alias in (rule.get('aliases') or []) if isinstance(rule, dict) else []:
+            dict_by_norm.setdefault(_norm_key(alias), k)
+            dict_by_base.setdefault(_base_key(alias), k)
     for tname, table in tables.items():
         for h in table['headers']:
             if h in fields:
@@ -727,11 +885,8 @@ def build_plan(case, input_dir, tables, dictionary, task_text):
                 fields[h]['unit_evidence'] = 'units_row:%s' % table.get('units_row_source_row')
     # Explicit field-level workorder overrides (missing codes, units, QC, rounding).
     for fname, meta in (wo_rules.get('field_rules') or {}).items():
-        target = fname if fname in fields else None
-        if target is None:
-            norm = _norm_key(fname)
-            matches = [h for h in fields if _norm_key(h) == norm or _base_key(h) == _base_key(fname)]
-            target = matches[0] if matches else None
+        matches = _resolve_field_ref(fields, fname)
+        target = matches[0] if matches else None
         if target is None:
             continue
         over = _field_rule_from_dict(target, meta)
@@ -750,12 +905,7 @@ def build_plan(case, input_dir, tables, dictionary, task_text):
     for conv in wo_rules['unit_conversions']:
         targets = []
         if conv.get('field'):
-            fname = conv['field']
-            if fname in fields:
-                targets = [fname]
-            else:
-                norm = _norm_key(fname)
-                targets = [h for h in fields if _norm_key(h) == norm]
+            targets = _resolve_field_ref(fields, conv['field'])
         else:
             fu = L.normalize_unit(conv.get('from_unit'))
             targets = [h for h, r in fields.items() if r.get('unit') and L.normalize_unit(r.get('unit')) == fu]
@@ -777,7 +927,7 @@ def build_plan(case, input_dir, tables, dictionary, task_text):
     for qc in wo_rules['qc_bounds']:
         targets = []
         if qc.get('field'):
-            targets = [qc['field']] if qc['field'] in fields else [h for h in fields if _norm_key(h) == _norm_key(qc['field'])]
+            targets = _resolve_field_ref(fields, qc['field'])
             if not targets:
                 notes.append('QC bound for unknown field %r was not applied' % qc.get('field'))
                 continue
@@ -1260,27 +1410,42 @@ def compute_metrics(cleaned, audit, field_rules, table_meta):
             d, _ = L.parse_decimal(v, 'dot')
             if d is not None:
                 vals.append(d)
-        key_names = sorted({_norm_key(h), _base_key(h)} - {''})
+        key_names = {_norm_key(h), _base_key(h)}
+        for alias in (r.get('aliases') or []):
+            key_names.add(_norm_key(alias))
+            key_names.add(_base_key(alias))
+        key_names = sorted(key_names - {''})
         for kn in key_names:
             metrics['%s_valid_count' % kn] = len(vals)
             metrics['%s_n' % kn] = len(vals)
+            metrics['n_%s' % kn] = len(vals)
+            metrics['count_%s' % kn] = len(vals)
             if vals:
                 mean = L.decimal_mean(vals)
                 sd = L.decimal_sd(vals, ddof=1)
                 sd_pop = L.decimal_sd(vals, ddof=0)
                 q = L.quantiles_summary(vals, 'linear')
                 metrics['%s_mean' % kn] = _fmt_dec(mean)
+                metrics['%s_avg' % kn] = _fmt_dec(mean)
+                metrics['%s_average' % kn] = _fmt_dec(mean)
+                metrics['mean_%s' % kn] = _fmt_dec(mean)
+                metrics['avg_%s' % kn] = _fmt_dec(mean)
                 metrics['%s_sd' % kn] = _fmt_dec(sd)
                 metrics['%s_sample_sd' % kn] = _fmt_dec(sd)
                 metrics['%s_std' % kn] = _fmt_dec(sd)
+                metrics['std_%s' % kn] = _fmt_dec(sd)
                 metrics['%s_population_sd' % kn] = _fmt_dec(sd_pop)
                 metrics['%s_median' % kn] = _fmt_dec(q['median'])
+                metrics['median_%s' % kn] = _fmt_dec(q['median'])
                 metrics['%s_q1' % kn] = _fmt_dec(q['q1'])
                 metrics['%s_q3' % kn] = _fmt_dec(q['q3'])
                 metrics['%s_iqr' % kn] = _fmt_dec(q['iqr'])
                 metrics['%s_min' % kn] = _fmt_dec(min(vals))
+                metrics['min_%s' % kn] = _fmt_dec(min(vals))
                 metrics['%s_max' % kn] = _fmt_dec(max(vals))
+                metrics['max_%s' % kn] = _fmt_dec(max(vals))
                 metrics['%s_sum' % kn] = _fmt_dec(sum(vals, Decimal('0')))
+                metrics['sum_%s' % kn] = _fmt_dec(sum(vals, Decimal('0')))
     return metrics
 
 
