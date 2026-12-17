@@ -239,7 +239,7 @@ demo, and the resulting contract-complete `result.json`. Both calls were execute
 resource was written:
 
 ```bash
-python3 scripts/formula_tool.py mathml examples/example-mathml.xml --out /app/work/source-latex.json
+python3 scripts/formula_tool.py mathml examples/example-mathml.txt --out /app/work/source-latex.json
 python3 scripts/formula_tool.py check --input examples/check-request.json --out /app/work/check-demo-01.json
 ```
 

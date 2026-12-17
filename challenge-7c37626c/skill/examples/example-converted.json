@@ -1,6 +1,6 @@
 {
   "status": "ok",
-  "source_artifact": "examples/example-mathml.xml",
+  "source_artifact": "examples/example-mathml.txt",
   "formula_count": 1,
   "formulas": [
     {

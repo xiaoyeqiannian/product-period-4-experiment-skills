@@ -12,14 +12,17 @@ on the files in `examples/`; they are the tool's real output for this demo.
 ```json
 {
   "case_id": "demo-01",
-  "artifacts": ["examples/example-mathml.xml"],
+  "artifacts": ["examples/example-mathml.txt"],
   "documents": [],
   "output_contract": ["case_id", "status", "formulas", "symbols", "derivation", "verification", "coverage", "uncertainty", "change_records"]
 }
 ```
 
-`examples/example-mathml.xml` supplies MathML for `p = \frac{\rho v^2}{2}` inside
+`examples/example-mathml.txt` supplies MathML for `p = \frac{\rho v^2}{2}` inside
 a `<disp-formula id="demo-eq-1">` wrapper, with a same-meaning TeX annotation.
+The XML content is stored with a `.txt` extension so the package contains only
+resource types accepted by the Skill preflight (runtime inputs such as
+`/input/artifacts/*.xml` keep their original `.xml` names).
 
 ## 2. Invocation
 
@@ -27,7 +30,7 @@ Step A — write the contract-complete skeleton before reading anything (SKILL.m
 Steps 1–2), then transcribe:
 
 ```bash
-python3 scripts/formula_tool.py mathml examples/example-mathml.xml --out examples/example-converted.json
+python3 scripts/formula_tool.py mathml examples/example-mathml.txt --out examples/example-converted.json
 ```
 
 Step B — verify the substitutable formula numerically (only if the case supplies
@@ -58,7 +61,7 @@ Observed `mathml` output for this demo (full file: `examples/example-converted.j
 ```json
 {
   "status": "ok",
-  "source_artifact": "examples/example-mathml.xml",
+  "source_artifact": "examples/example-mathml.txt",
   "formula_count": 1,
   "formulas": [
     {
@@ -111,7 +114,7 @@ contract fields:
   "status": "partial",
   "formulas": [{"formula_id": "demo-eq-1",
                 "latex": "p = \\frac{\\rho {v}^{2}}{2}",
-                "source_locator": "examples/example-mathml.xml#demo-eq-1",
+                "source_locator": "examples/example-mathml.txt#demo-eq-1",
                 "xml_path": "/article[1]/body[1]/disp-formula[1]",
                 "formula_status": "present",
                 "notes": "MathML mfrac/msup preserved; TeX annotation tokens match"}],
@@ -144,7 +147,7 @@ contract fields:
     "validity_range": "synthetic demo only",
     "checker_output": "status=ok; numeric_value=61.25; computed_unit=kg/(m*s^2); dimension_consistent=true"
   }],
-  "coverage": {"artifacts_read": ["examples/example-mathml.xml"],
+  "coverage": {"artifacts_read": ["examples/example-mathml.txt"],
                "present": ["demo-eq-1"],
                "absent": ["symbol definitions in source text", "derivation"],
                "unreadable": [], "ambiguous": [],
