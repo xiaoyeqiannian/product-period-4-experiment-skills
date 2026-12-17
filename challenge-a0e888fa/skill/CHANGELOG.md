@@ -12,6 +12,7 @@
 - Added quality report reconciliation, field-level metrics, contract filling with type coercion, honest status/uncertainty/handled faults.
 - Added independent self-check: strict JSON/CSV parsing, contract types, `case_id`, rule references, audit completeness, manifest hashes, report/result count reconciliation.
 - Added references: enhanced rules template, cleaning playbook, worked illustrative example, data dictionary template.
+- Added canonical output aliases (custom task filenames plus `cleaned_table.csv`/`audit_rows.csv`/`quality_report.md`/`rules_applied.json`), type-aware contract filling, `rules_applied` array support, and safer sentence splitting for filenames/decimals.
 - Added `SUBMISSION.md`, `README.md`, `GITHUB_URL.txt`.
 
 ## 1.0.0

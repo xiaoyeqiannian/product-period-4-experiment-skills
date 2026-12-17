@@ -222,7 +222,9 @@ def _extract_workorder_rules(case, input_dir, task_text, headers_by_table):
                 ordered_headers.append(h)
     header_lookup = {_norm_key(h): h for h in ordered_headers}
     text = _workorder_text(case, input_dir, task_text)
-    sentences = re.split(r'(?<=[.!?。！？\n])\s*', text)
+    # Split at sentence punctuation only when followed by whitespace/end, so
+    # filenames (clean_data.csv), decimals (0.5) and abbreviations stay intact.
+    sentences = re.split(r'(?<=[。！？])\s*|(?<=[.!?])\s+|\n+', text)
 
     # Structured workorder object from case.json
     wo = None
@@ -409,8 +411,7 @@ def _detect_units_row(table):
             continue
         nonempty += 1
         norm = L.normalize_unit(s)
-        if (norm in ('unit', 'units', '单位') or L._unit_dimension(s)
-                or (len(s) <= 12 and re.fullmatch(r'[A-Za-z\u00b5\u03bc\u00b0%/][A-Za-z\u00b5\u03bc\u00b0%/0-9\u00b2\u00b3]*', s))):
+        if norm in ('unit', 'units', '单位') or L._unit_dimension(s) is not None:
             unitlike += 1
             if norm not in ('unit', 'units', '单位'):
                 units[h] = s
@@ -1003,66 +1004,104 @@ def compute_metrics(cleaned, audit, field_rules, table_meta):
     return metrics
 
 
+def _spec_accepts_string(spec):
+    if isinstance(spec, dict):
+        t = spec.get('type')
+        return t is None or str(t).lower() in ('string', 'str', 'text', 'path', 'file', 'uri')
+    if isinstance(spec, str):
+        return spec.lower() in ('string', 'str', 'text', 'path', 'file', 'uri')
+    return True
+
+
 def fill_contract(contract, metrics, artifacts, case_id, unresolved):
     result = {}
     aliases = {
         'cleaned_table_path': 'cleaned_table.csv', 'cleaned_path': 'cleaned_table.csv',
+        'cleaned_table': 'cleaned_table.csv', 'cleaned_file': 'cleaned_table.csv',
         'audit_path': 'audit_rows.csv', 'audit_file': 'audit_rows.csv',
+        'audit_table': 'audit_rows.csv', 'audit_log_path': 'audit_rows.csv',
         'report_path': 'quality_report.md', 'quality_report_path': 'quality_report.md',
+        'quality_report': 'quality_report.md', 'report_file': 'quality_report.md',
         'rules_path': 'rules_applied.json', 'rules_applied_path': 'rules_applied.json',
+        'rules_file': 'rules_applied.json',
         'manifest_path': 'input_manifest.json', 'run_log_path': 'run_log.json',
-        'self_check_path': 'self_check.json',
+        'self_check_path': 'self_check.json', 'self_check_file': 'self_check.json',
+    }
+    synonym_map = {
+        'total_rows': 'row_count', 'n_rows': 'row_count', 'rows': 'row_count',
+        'clean_rows': 'row_count', 'clean_row_count': 'row_count', 'final_row_count': 'row_count',
+        'n_clean': 'row_count', 'n_rows_after': 'row_count', 'rows_after_cleaning': 'row_count',
+        'n_rows_before': 'raw_row_count', 'raw_rows': 'raw_row_count', 'n_raw': 'raw_row_count',
+        'input_row_count': 'raw_row_count', 'initial_row_count': 'raw_row_count', 'rows_before': 'raw_row_count',
+        'n_missing_values': 'missing_count', 'missing_values': 'missing_count',
+        'missing_cells': 'missing_count', 'missing_total_count': 'missing_count',
+        'n_missing_cells': 'missing_count',
+        'n_invalid_values': 'invalid_value_count', 'invalid_values': 'invalid_value_count',
+        'parse_error_count': 'invalid_value_count', 'invalid_parse_count': 'invalid_value_count',
+        'n_duplicate_groups': 'duplicate_group_count', 'n_duplicates': 'duplicate_rows_removed',
+        'duplicates_removed_count': 'duplicate_rows_removed', 'duplicate_rows_removed_count': 'duplicate_rows_removed',
+        'duplicate_removed': 'duplicate_rows_removed',
+        'out_of_range_count': 'qc_failed_count', 'out_of_qc_count': 'qc_failed_count',
+        'qc_failed_values': 'qc_failed_count', 'invalid_qc_count': 'qc_failed_count',
+        'converted_count': 'conversion_count', 'conversions_applied': 'conversion_count',
+        'unit_conversions_applied': 'conversion_count', 'unit_conversions_count': 'conversion_count',
+        'field_summary': 'field_stats', 'per_field_stats': 'field_stats', 'field_issues': 'field_stats',
+        'missing_by_column': 'missing_by_field', 'invalid_by_column': 'invalid_by_field',
+        'field_missing_counts_by_field': 'missing_by_field',
     }
     for key, spec in contract.items():
         norm = _norm_key(key)
-        val = None
-        found = False
+        candidates = []
         if key == 'case_id' or norm == 'case_id':
-            val, found = case_id, True
-        elif norm in metrics:
-            val, found = metrics[norm], True
-        elif key in metrics:
-            val, found = metrics[key], True
-        elif norm in aliases or norm.endswith('_path') or norm.endswith('_file'):
+            candidates.append(case_id)
+        if norm in metrics:
+            candidates.append(metrics[norm])
+        if key in metrics:
+            candidates.append(metrics[key])
+        if _spec_accepts_string(spec):
+            path_val = None
             if norm in aliases:
-                val, found = artifacts.get(aliases[norm], aliases[norm]), True
-            elif norm.startswith('cleaned'):
-                val, found = artifacts.get('cleaned_table.csv'), True
-            elif norm.startswith('audit'):
-                val, found = artifacts.get('audit_rows.csv'), True
-            elif norm.startswith('report') or 'quality' in norm:
-                val, found = artifacts.get('quality_report.md'), True
-            elif norm.startswith('rule'):
-                val, found = artifacts.get('rules_applied.json'), True
-            elif norm.startswith('manifest'):
-                val, found = artifacts.get('input_manifest.json'), True
-            elif norm.startswith('run_log'):
-                val, found = artifacts.get('run_log.json'), True
-            elif norm.startswith('self_check'):
-                val, found = artifacts.get('self_check.json'), True
-        if not found:
-            # Common contract key synonyms
-            synonym_map = {
-                'total_rows': 'row_count', 'n_rows': 'row_count', 'rows': 'row_count',
-                'clean_rows': 'row_count', 'n_clean': 'row_count', 'n_rows_after': 'row_count',
-                'n_rows_before': 'raw_row_count', 'raw_rows': 'raw_row_count', 'n_raw': 'raw_row_count',
-                'n_missing_values': 'missing_count', 'missing_values': 'missing_count',
-                'n_invalid_values': 'invalid_value_count', 'invalid_values': 'invalid_value_count',
-                'n_duplicate_groups': 'duplicate_group_count', 'n_duplicates': 'duplicate_rows_removed',
-                'duplicates_removed_count': 'duplicate_rows_removed',
-            }
-            if norm in synonym_map and synonym_map[norm] in metrics:
-                val, found = metrics[synonym_map[norm]], True
-        if not found:
+                path_val = artifacts.get(aliases[norm], aliases[norm])
+            elif norm.endswith('_path') or norm.endswith('_file'):
+                if norm.startswith('cleaned'):
+                    path_val = artifacts.get('cleaned_table.csv')
+                elif norm.startswith('audit'):
+                    path_val = artifacts.get('audit_rows.csv')
+                elif norm.startswith('report') or 'quality' in norm:
+                    path_val = artifacts.get('quality_report.md')
+                elif norm.startswith('rule'):
+                    path_val = artifacts.get('rules_applied.json')
+                elif norm.startswith('manifest'):
+                    path_val = artifacts.get('input_manifest.json')
+                elif norm.startswith('run_log'):
+                    path_val = artifacts.get('run_log.json')
+                elif norm.startswith('self_check'):
+                    path_val = artifacts.get('self_check.json', 'self_check.json')
+            if path_val is not None:
+                candidates.append(path_val)
+        if norm in synonym_map and synonym_map[norm] in metrics:
+            candidates.append(metrics[synonym_map[norm]])
+        chosen = None
+        chosen_ok = False
+        first_err = None
+        first_val = None
+        for cand in candidates:
+            if first_val is None and cand is not None:
+                first_val = cand
+            ok, coerced, err = L.coerce_contract_value(cand, spec)
+            if ok:
+                chosen, chosen_ok = coerced, True
+                break
+            if first_err is None:
+                first_err = err
+        if chosen_ok:
+            result[key] = chosen
+        elif candidates:
+            unresolved.append('output_contract field %s type mismatch: %s' % (key, first_err))
+            result[key] = first_val
+        else:
             unresolved.append('output_contract field unresolved by auto-plan: %s' % key)
             result[key] = None
-            continue
-        ok, coerced, err = L.coerce_contract_value(val, spec)
-        if not ok:
-            unresolved.append('output_contract field %s type mismatch: %s' % (key, err))
-            result[key] = val
-        else:
-            result[key] = coerced
     return result
 
 
@@ -1305,6 +1344,11 @@ def main(argv=None):
             s['file_name'] = p.name
             s['sheet'] = s.get('name', '') if p.suffix.lower() in ('.xlsx', '.xlsm', '.xls') else ''
             _detect_units_row(s)
+            if not s.get('rows'):
+                note = '%s%s: source table has zero data rows (headers only)' % (
+                    p.name, (' [' + s['sheet'] + ']') if s['sheet'] else '')
+                if note not in handled_faults:
+                    handled_faults.append(note)
             for w in s.get('warnings', []):
                 note = '%s%s: %s' % (p.name, (' [' + s['sheet'] + ']') if s['sheet'] else '', w)
                 if note not in handled_faults:
@@ -1386,11 +1430,16 @@ def main(argv=None):
     audit_name = out_names.get('audit', 'audit_rows.csv')
     report_name = out_names.get('report', 'quality_report.md')
     rules_name = out_names.get('rules', 'rules_applied.json')
-    # cleaned table (cleaned values in original columns)
+    # cleaned table (cleaned values in original columns). Always also write the
+    # canonical filenames so the contract/self-check can rely on stable names
+    # even when task.md asks for a custom filename.
     cleaned_headers = res['headers'] if primary_key else []
     cleaned_rows = [[row.get(h, '') for h in cleaned_headers] for row in res['rows']]
     L.write_csv_strict(output_dir / cleaned_name, cleaned_headers, cleaned_rows)
     artifacts[cleaned_name] = str(output_dir / cleaned_name)
+    if cleaned_name != 'cleaned_table.csv':
+        shutil.copyfile(output_dir / cleaned_name, output_dir / 'cleaned_table.csv')
+    artifacts['cleaned_table.csv'] = str(output_dir / 'cleaned_table.csv')
     # cleaned table with provenance/flags
     flag_headers = ['_source_row', '_row_status', '_flags', '_duplicate_group', '_duplicate_role'] + cleaned_headers
     flag_rows = [[row.get(h, '') for h in flag_headers] for row in res['rows']]
@@ -1411,6 +1460,9 @@ def main(argv=None):
     audit_headers += audit_extra_keys
     L.write_csv_strict(output_dir / audit_name, audit_headers, [[rec.get(h, '') for h in audit_headers] for rec in all_audit])
     artifacts[audit_name] = str(output_dir / audit_name)
+    if audit_name != 'audit_rows.csv':
+        shutil.copyfile(output_dir / audit_name, output_dir / 'audit_rows.csv')
+    artifacts['audit_rows.csv'] = str(output_dir / 'audit_rows.csv')
     # rules_applied.json
     rule_records = []
     for h in res['headers']:
@@ -1440,6 +1492,9 @@ def main(argv=None):
     }
     L.write_json(output_dir / rules_name, rules_doc)
     artifacts[rules_name] = str(output_dir / rules_name)
+    if rules_name != 'rules_applied.json':
+        shutil.copyfile(output_dir / rules_name, output_dir / 'rules_applied.json')
+    artifacts['rules_applied.json'] = str(output_dir / 'rules_applied.json')
     # manifest / run log
     output_manifest = L.manifest_files(output_dir, exclude_names={'__pycache__'})
     manifest = {
@@ -1451,21 +1506,38 @@ def main(argv=None):
     L.write_json(output_dir / 'input_manifest.json', manifest)
     artifacts['input_manifest.json'] = str(output_dir / 'input_manifest.json')
     L.write_json(work_dir / 'evidence' / 'input_manifest.json', manifest)
-    # 8. Fill contract and result.json
+    # 8. Fill contract and result.json. Pre-register the paths of artifacts that
+    # are written after result.json (report/run_log/self_check) so path fields
+    # in the contract resolve to real delivered filenames.
+    for planned in (report_name, 'quality_report.md', 'run_log.json'):
+        artifacts.setdefault(planned, str(output_dir / planned))
+    metrics['rules_applied'] = rule_records
+    metrics['rule_ids'] = [r['rule_id'] for r in rule_records]
+    metrics['output_files'] = sorted(set(Path(v).name for v in artifacts.values()))
+    metrics['uncertainty'] = list(unresolved)
     contract = L.extract_contract_fields(case if isinstance(case, dict) else {})
     contract_values = fill_contract(contract, metrics, {k: Path(v).name for k, v in artifacts.items()}, case_id, unresolved)
     status = 'success' if (not unresolved and primary_key is not None) else ('partial' if primary_key is not None else 'failed')
+    base_change_log = change_log + [
+        'read case.json, task.md, dictionaries and materials; snapshotted inputs with SHA-256',
+        'applied field-level missing/format/unit/QC rules; retained raw values in audit table',
+        'wrote cleaned table, audit table, rules_applied.json, quality_report.md and this result',
+    ]
+    for ck in list(contract_values):
+        cn = _norm_key(ck)
+        if cn == 'status':
+            contract_values[ck] = status
+        elif cn in ('uncertainty', 'unresolved'):
+            contract_values[ck] = unresolved
+        elif cn in ('change_log', 'changes'):
+            contract_values[ck] = base_change_log
     result = {
         'case_id': case_id,
         'status': status,
         'sources': [{'file': m.get('name'), 'sha256': m.get('sha256'), 'bytes': m.get('bytes'), 'encoding': m.get('encoding'), 'delimiter': m.get('delimiter')} for m in file_meta],
         'uncertainty': unresolved,
         'handled_faults': handled_faults,
-        'change_log': change_log + [
-            'read case.json, task.md, dictionaries and materials; snapshotted inputs with SHA-256',
-            'applied field-level missing/format/unit/QC rules; retained raw values in audit table',
-            'wrote cleaned table, audit table, rules_applied.json, quality_report.md and this result',
-        ],
+        'change_log': base_change_log,
         'summary': {k: L.jsonable(metrics.get(k)) for k in ('row_count', 'raw_row_count', 'audit_row_count', 'valid_count', 'invalid_count', 'missing_count', 'invalid_value_count', 'qc_failed_count', 'conversion_count', 'duplicate_group_count', 'duplicate_rows_removed')},
         'outputs': {name: Path(path).name for name, path in artifacts.items()},
         'contract_fields': {k: v for k, v in contract_values.items()},
@@ -1484,6 +1556,9 @@ def main(argv=None):
     # report
     write_report(output_dir / report_name, case_id, status, table_meta, res, all_audit, res['rules'], plan, metrics, unresolved, list(artifacts.keys()) + [report_name])
     artifacts[report_name] = str(output_dir / report_name)
+    if report_name != 'quality_report.md':
+        shutil.copyfile(output_dir / report_name, output_dir / 'quality_report.md')
+    artifacts['quality_report.md'] = str(output_dir / 'quality_report.md')
     # run log
     run_log = {
         'started_at': run_started, 'finished_at': _dt.datetime.utcnow().replace(microsecond=0).isoformat() + 'Z',
