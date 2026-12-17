@@ -180,11 +180,24 @@ def _looks_utf16_no_bom(data):
     return None
 
 
+_COMMON_CJK = set(
+    '编号值数据测量结果单位时间日期版本缺失异常重复清洗质量报告记录实验批次'
+    '浓度含量温度压力体积重量名称类型状态说明备注样本合计平均最小最大原始'
+    '规则处理表头行列字段分组统计总量计数率范围有效无效保留删除转换审计')
+
+
+def _has_cjk(text):
+    return bool(re.search(r'[\u4e00-\u9fff]', text))
+
+
 def _mojibake_repair(text):
     """Repair common UTF-8/cp1252/latin-1 and CJK legacy-encoding mojibake.
 
     Only accepts a candidate when strict encode->decode round-trips and the
     result is more plausible than the input, so legitimate text is not altered.
+    A short legitimate CJK string can encode to bytes that happen to be valid
+    UTF-8 for non-CJK or rare-CJK characters, so CJK repairs require the
+    candidate to contain common CJK characters (or a longer CJK run).
     """
     if '\ufffd' in text:
         return text, False
@@ -192,11 +205,11 @@ def _mojibake_repair(text):
     if re.search(r'[\u00c2-\u00f4][\u0080-\u00bf]', text) or re.search(r'[ÃÂâÐÑ]', text):
         pairs.extend([('cp1252', 'utf-8'), ('latin-1', 'utf-8')])
     non_ascii = sum(1 for c in text if ord(c) > 127)
-    if re.search(r'[\u4e00-\u9fff]', text):
+    if _has_cjk(text):
         # UTF-8 bytes mis-decoded as GBK/GB18030/Big5 produce rare CJK strings
         # that re-encode cleanly and decode back as valid UTF-8.
         pairs.extend([('gb18030', 'utf-8'), ('gbk', 'utf-8'), ('big5', 'utf-8')])
-    if non_ascii >= 2 and not re.search(r'[\u4e00-\u9fff]', text):
+    if non_ascii >= 2 and not _has_cjk(text):
         # GBK/Big5 bytes mis-decoded as latin-1/cp1252 (e.g. "Ñù±¾").
         pairs.extend([('latin-1', 'gb18030'), ('cp1252', 'gb18030'), ('latin-1', 'big5')])
     for enc, dec in pairs:
@@ -208,8 +221,14 @@ def _mojibake_repair(text):
             continue
         if not any(ord(c) > 127 or c.isalnum() for c in candidate):
             continue
-        if dec in ('gb18030', 'big5') and not re.search(r'[\u4e00-\u9fff]', candidate):
+        if dec in ('gb18030', 'big5') and not _has_cjk(candidate):
             continue
+        if enc in ('gb18030', 'gbk', 'big5') and dec == 'utf-8':
+            if not _has_cjk(candidate):
+                continue
+            cjk_count = sum(1 for c in candidate if '\u4e00' <= c <= '\u9fff')
+            if cjk_count < 4 and not (set(candidate) & _COMMON_CJK):
+                continue
         if enc in ('cp1252', 'latin-1') and dec == 'utf-8' and _text_penalty(candidate, 'utf-8') > _text_penalty(text, 'utf-8'):
             continue
         return candidate, True
