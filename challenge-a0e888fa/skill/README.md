@@ -16,4 +16,4 @@ python3 scripts/verify_outputs.py --input /input --output /app/output --work /ap
 ```
 
 Pure Python standard library; optional `openpyxl`, `xlrd`, `PyYAML` only when available.
-Version: 2.0.0. No credentials or API keys are included.
+Version: 2.1.0. No credentials or API keys are included.

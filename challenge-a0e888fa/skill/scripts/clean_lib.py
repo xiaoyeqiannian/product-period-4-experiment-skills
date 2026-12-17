@@ -181,17 +181,38 @@ def _looks_utf16_no_bom(data):
 
 
 def _mojibake_repair(text):
-    """Repair common UTF-8-decoded-as-cp1252/latin-1 mojibake when unambiguous."""
-    suspicious = re.search(r'[\u00c2-\u00f4][\u0080-\u00bf]', text)
-    if not suspicious:
+    """Repair common UTF-8/cp1252/latin-1 and CJK legacy-encoding mojibake.
+
+    Only accepts a candidate when strict encode->decode round-trips and the
+    result is more plausible than the input, so legitimate text is not altered.
+    """
+    if '\ufffd' in text:
         return text, False
-    for enc in ('cp1252', 'latin-1'):
+    pairs = []
+    if re.search(r'[\u00c2-\u00f4][\u0080-\u00bf]', text) or re.search(r'[ÃÂâÐÑ]', text):
+        pairs.extend([('cp1252', 'utf-8'), ('latin-1', 'utf-8')])
+    non_ascii = sum(1 for c in text if ord(c) > 127)
+    if re.search(r'[\u4e00-\u9fff]', text):
+        # UTF-8 bytes mis-decoded as GBK/GB18030/Big5 produce rare CJK strings
+        # that re-encode cleanly and decode back as valid UTF-8.
+        pairs.extend([('gb18030', 'utf-8'), ('gbk', 'utf-8'), ('big5', 'utf-8')])
+    if non_ascii >= 2 and not re.search(r'[\u4e00-\u9fff]', text):
+        # GBK/Big5 bytes mis-decoded as latin-1/cp1252 (e.g. "Ñù±¾").
+        pairs.extend([('latin-1', 'gb18030'), ('cp1252', 'gb18030'), ('latin-1', 'big5')])
+    for enc, dec in pairs:
         try:
-            candidate = text.encode(enc).decode('utf-8')
+            candidate = text.encode(enc).decode(dec)
         except (UnicodeEncodeError, UnicodeDecodeError):
             continue
-        if candidate != text and '\ufffd' not in candidate:
-            return candidate, True
+        if candidate == text or '\ufffd' in candidate:
+            continue
+        if not any(ord(c) > 127 or c.isalnum() for c in candidate):
+            continue
+        if dec in ('gb18030', 'big5') and not re.search(r'[\u4e00-\u9fff]', candidate):
+            continue
+        if enc in ('cp1252', 'latin-1') and dec == 'utf-8' and _text_penalty(candidate, 'utf-8') > _text_penalty(text, 'utf-8'):
+            continue
+        return candidate, True
     return text, False
 
 
@@ -233,7 +254,13 @@ def decode_bytes(data, forced=None):
     if bom:
         try:
             text = data.decode(bom)
-            return text.lstrip('\ufeff'), {'encoding': bom, 'bom': True, 'repaired_mojibake': False, 'warnings': [], 'confidence': 'bom'}
+            text, repaired = _mojibake_repair(text.lstrip('\ufeff'))
+            warnings = []
+            if repaired:
+                warnings.append('repaired_mojibake')
+            if '\ufffd' in text:
+                warnings.append('replacement_character_present')
+            return text, {'encoding': bom, 'bom': True, 'repaired_mojibake': repaired, 'warnings': warnings, 'confidence': 'bom'}
         except UnicodeDecodeError:
             pass
     # UTF-16/32 without BOM is only plausible when NUL bytes show a wide pattern.
@@ -332,9 +359,13 @@ def _rename_duplicate_headers(headers):
     out = []
     mapping = []
     for i, name in enumerate(headers):
-        clean = name if name is not None else ''
-        clean = str(clean)
+        raw = name if name is not None else ''
+        raw = str(raw)
+        clean = raw.strip()
         base = clean if clean != '' else 'column_%d' % (i + 1)
+        if clean != raw or clean == '':
+            mapping.append({'index': i, 'original': raw, 'renamed': base,
+                            'reason': 'trim_whitespace' if clean != raw else 'empty_header'})
         if base in counts:
             counts[base] += 1
             new = '%s__%d' % (base, counts[base])
@@ -342,12 +373,99 @@ def _rename_duplicate_headers(headers):
                 counts[base] += 1
                 new = '%s__%d' % (base, counts[base])
             counts[new] = 1
-            mapping.append({'index': i, 'original': clean, 'renamed': new})
+            mapping.append({'index': i, 'original': raw, 'renamed': new, 'reason': 'duplicate_header'})
             out.append(new)
         else:
             counts[base] = 1
             out.append(base)
     return out, mapping
+
+
+_CAPTION_RE = re.compile(
+    r'^\s*(?:table|tab\.?|figure|fig\.?|supplementary|appendix|附表|表|图|图表)\s*'
+    r'(?:[0-9]+[A-Za-z]?|[A-Za-z]\d*)?\s*[:：.\-–—]?\s*', re.I)
+
+
+def _sheet_from_raw_rows(name, rows_with_nums, date_system='1900', preamble=None, extra=None):
+    """Build a sheet dict from [(source_row, cells), ...] with shared header/width rules."""
+    preamble = list(preamble or [])
+    rows = [[('' if c is None else str(c)) for c in cells] for _, cells in rows_with_nums]
+    nums = [num for num, _ in rows_with_nums]
+    while rows and not any(c.strip() for c in rows[0]):
+        rows.pop(0)
+        nums.pop(0)
+    while len(rows) >= 2:
+        non0 = [c.strip() for c in rows[0] if c.strip()]
+        ne1 = sum(1 for c in rows[1] if c.strip())
+        cap0 = bool(non0) and (len(non0) == 1 or bool(_CAPTION_RE.match(non0[0])))
+        if ne1 >= 2 and len(rows[0]) <= max(len(rows[1]), 2) and (len(non0) == 1 or cap0):
+            preamble.append(nums[0])
+            rows.pop(0)
+            nums.pop(0)
+        else:
+            break
+    if not rows:
+        d = {'name': name, 'headers': [], 'original_headers': [], 'rows': [], 'source_rows': [],
+             'date_system': date_system, 'warnings': ['empty_sheet'], 'width_issues': [],
+             'header_mapping': [], 'preamble_rows': preamble, 'raw_rows': [], 'raw_source_rows': []}
+        if extra:
+            d.update(extra)
+        return d
+    header_cells = rows[0]
+    headers, mapping = _rename_duplicate_headers(header_cells)
+    header_width = len(headers)
+    data = [(num, cells) for num, cells in zip(nums[1:], rows[1:]) if any(c.strip() for c in cells)]
+    max_overflow = 0
+    for _, cells in data:
+        trimmed = list(cells)
+        while len(trimmed) > header_width and trimmed[-1].strip() == '':
+            trimmed.pop()
+        max_overflow = max(max_overflow, len(trimmed) - header_width)
+    for j in range(max(0, max_overflow)):
+        base_name = headers[-1] if headers else 'col'
+        new_name = '%s__extra_%d' % (base_name, j + 1)
+        while new_name in headers:
+            new_name += '_'
+        headers.append(new_name)
+        mapping.append({'index': header_width + j, 'original': '', 'renamed': new_name,
+                        'reason': 'overflow_cell'})
+    expected = len(headers)
+    data_rows = []
+    src_rows = []
+    width_issues = []
+    for num, cells in data:
+        raw_len = len(cells)
+        cells = list(cells)
+        while len(cells) > header_width and cells[-1].strip() == '':
+            cells.pop()
+        if len(cells) != expected:
+            width_issues.append({'source_row': num, 'expected_width': expected, 'actual_width': raw_len})
+        if len(cells) < expected:
+            cells = cells + [''] * (expected - len(cells))
+        elif len(cells) > expected:
+            cells = cells[:expected]
+        rec = {headers[i]: cells[i] for i in range(expected)}
+        rec['_source_row'] = num
+        data_rows.append(rec)
+        src_rows.append(num)
+    warnings = []
+    if preamble:
+        warnings.append('preamble_rows_skipped:%d' % len(preamble))
+    if width_issues:
+        warnings.append('row_width_issues:%d' % len(width_issues))
+    changed_headers = [m for m in mapping if m.get('renamed') and m.get('renamed') != m.get('original')]
+    if changed_headers:
+        warnings.append('renamed_or_trimmed_headers:%d' % len(changed_headers))
+    d = {
+        'name': name, 'headers': headers, 'original_headers': [str(c) for c in header_cells],
+        'rows': data_rows, 'source_rows': src_rows, 'date_system': date_system,
+        'warnings': warnings, 'width_issues': width_issues, 'header_mapping': mapping,
+        'preamble_rows': preamble, 'raw_rows': [[str(c) for c in r] for r in rows],
+        'raw_source_rows': list(nums),
+    }
+    if extra:
+        d.update(extra)
+    return d
 
 
 def read_delimited_text(text, delimiter=None, source_name='<text>', encoding_meta=None, header_row=0):
@@ -392,63 +510,21 @@ def read_delimited_text(text, delimiter=None, source_name='<text>', encoding_met
         }
     preamble_rows = []
     if header_row > 0:
+        preamble_rows.extend(line_starts[:header_row])
         parsed = parsed[header_row:]
         line_starts = line_starts[header_row:]
-    else:
-        # Skip a single-cell title/preamble row when the next row is clearly a
-        # multi-column header; preserve the physical line numbers.
-        while len(parsed) >= 2:
-            ne0 = sum(1 for c in parsed[0] if str(c).strip())
-            ne1 = sum(1 for c in parsed[1] if str(c).strip())
-            if ne0 == 1 and ne1 >= 2 and len(parsed[0]) <= len(parsed[1]):
-                preamble_rows.append(line_starts[0])
-                parsed.pop(0)
-                line_starts.pop(0)
-            else:
-                break
-    header_cells = parsed[0]
-    headers, mapping = _rename_duplicate_headers(header_cells)
-    rows = []
-    source_rows = []
-    width_issues = []
-    expected = len(headers)
-    for idx, cells in enumerate(parsed[1:], start=1):
-        if not any(str(c).strip() for c in cells):
-            continue
-        if len(cells) != expected:
-            width_issues.append({
-                'source_row': line_starts[idx], 'expected_width': expected, 'actual_width': len(cells),
-                'action': 'pad_or_flag',
-            })
-            if len(cells) < expected:
-                cells = cells + [''] * (expected - len(cells))
-            else:
-                # Preserve overflow cells in an extra column rather than dropping values.
-                extra = len(cells) - expected
-                for j in range(extra):
-                    headers.append('%s__extra_%d' % (headers[expected - 1] if headers else 'col', j + 1))
-                    mapping.append({'index': expected + j, 'original': '', 'renamed': headers[-1], 'reason': 'overflow_cell'})
-                expected = len(headers)
-        rec = {headers[i]: cells[i] if i < len(cells) else '' for i in range(expected)}
-        rec['_source_row'] = line_starts[idx]
-        rows.append(rec)
-        source_rows.append(line_starts[idx])
+    sheet = _sheet_from_raw_rows(source_name, list(zip(line_starts, parsed)), date_system='1900', preamble=preamble_rows)
     warnings = list((encoding_meta or {}).get('warnings', []))
     if parse_error:
         warnings.append('csv_parse_error_recovered:%s' % parse_error)
-    if preamble_rows:
-        warnings.append('preamble_rows_skipped:%d' % len(preamble_rows))
-    if width_issues:
-        warnings.append('row_width_issues:%d' % len(width_issues))
-    if mapping:
-        warnings.append('renamed_duplicate_headers:%d' % len([m for m in mapping if '__' in m.get('renamed', '')]))
-    return {
-        'name': source_name, 'headers': headers, 'original_headers': header_cells, 'rows': rows,
-        'source_rows': source_rows, 'delimiter': delimiter, 'encoding': (encoding_meta or {}).get('encoding'),
-        'encoding_meta': encoding_meta or {}, 'warnings': warnings, 'width_issues': width_issues,
-        'header_mapping': mapping, 'line_starts': line_starts, 'sniff': sniff,
-        'parse_error': parse_error, 'preamble_rows': preamble_rows,
-    }
+    warnings = warnings + sheet.get('warnings', [])
+    sheet.update({
+        'delimiter': delimiter, 'encoding': (encoding_meta or {}).get('encoding'),
+        'encoding_meta': encoding_meta or {}, 'warnings': warnings, 'sniff': sniff,
+        'parse_error': parse_error, 'line_starts': line_starts,
+        'preamble_rows': sheet.get('preamble_rows', preamble_rows),
+    })
+    return sheet
 
 
 def read_delimited_file(path, encoding=None, delimiter=None, header_row=0):
@@ -541,51 +617,11 @@ def read_xlsx_stdlib(path):
             sheets.append({'name': name, 'raw_rows': raw_rows})
     out = []
     for sheet in sheets:
-        rows = sheet['raw_rows']
-        while rows and not any(str(c).strip() for c in rows[0]['cells']):
-            rows.pop(0)
-        preamble = []
-        while len(rows) >= 2:
-            ne0 = sum(1 for c in rows[0]['cells'] if str(c).strip())
-            ne1 = sum(1 for c in rows[1]['cells'] if str(c).strip())
-            if ne0 == 1 and ne1 >= 2 and len(rows[0]['cells']) <= len(rows[1]['cells']):
-                preamble.append(rows[0]['row_num'])
-                rows.pop(0)
-            else:
-                break
-        if not rows:
-            out.append({'name': sheet['name'], 'headers': [], 'original_headers': [], 'rows': [],
-                        'source_rows': [], 'date_system': '1904' if date1904 else '1900',
-                        'warnings': ['empty_sheet']})
-            continue
-        headers, mapping = _rename_duplicate_headers(rows[0]['cells'])
-        data_rows = []
-        src_rows = []
-        width_issues = []
-        for r in rows[1:]:
-            cells = r['cells']
-            if not any(str(c).strip() for c in cells):
-                continue
-            if len(cells) != len(headers):
-                width_issues.append({'source_row': r['row_num'], 'expected_width': len(headers), 'actual_width': len(cells)})
-                if len(cells) < len(headers):
-                    cells = cells + [''] * (len(headers) - len(cells))
-                else:
-                    for j in range(len(cells) - len(headers)):
-                        headers.append('%s__extra_%d' % (headers[-1], j + 1))
-                        mapping.append({'index': len(headers) - 1, 'original': '', 'renamed': headers[-1], 'reason': 'overflow_cell'})
-            rec = {headers[i]: cells[i] for i in range(len(headers))}
-            rec['_source_row'] = r['row_num']
-            data_rows.append(rec)
-            src_rows.append(r['row_num'])
-        out.append({
-            'name': sheet['name'], 'headers': headers, 'original_headers': rows[0]['cells'],
-            'rows': data_rows, 'source_rows': src_rows,
-            'date_system': '1904' if date1904 else '1900',
-            'warnings': (['preamble_rows_skipped:%d' % len(preamble)] if preamble else []),
-            'width_issues': width_issues, 'header_mapping': mapping,
-            'preamble_rows': preamble,
-        })
+        out.append(_sheet_from_raw_rows(
+            sheet['name'],
+            [(r['row_num'], r['cells']) for r in sheet['raw_rows']],
+            date_system='1904' if date1904 else '1900',
+        ))
     return out
 
 
@@ -604,25 +640,8 @@ def read_xlsx(path):
             sheets = []
             for ws in wb.worksheets:
                 raw = [[('' if v is None else v) for v in row] for row in ws.iter_rows(values_only=True)]
-                while raw and not any(str(c).strip() for c in raw[0]):
-                    raw.pop(0)
-                if not raw:
-                    sheets.append({'name': ws.title, 'headers': [], 'original_headers': [], 'rows': [], 'source_rows': [], 'date_system': date_system, 'warnings': ['empty_sheet']})
-                    continue
-                headers, mapping = _rename_duplicate_headers([str(c) for c in raw[0]])
-                rows = []
-                src_rows = []
-                for i, cells in enumerate(raw[1:], start=2):
-                    if not any(str(c).strip() for c in cells):
-                        continue
-                    cells = ['' if c is None else c for c in cells]
-                    if len(cells) < len(headers):
-                        cells += [''] * (len(headers) - len(cells))
-                    rec = {headers[j]: cells[j] for j in range(len(headers))}
-                    rec['_source_row'] = i
-                    rows.append(rec)
-                    src_rows.append(i)
-                sheets.append({'name': ws.title, 'headers': headers, 'original_headers': [str(c) for c in raw[0]], 'rows': rows, 'source_rows': src_rows, 'date_system': date_system, 'warnings': [], 'width_issues': [], 'header_mapping': mapping})
+                rows_with_nums = [(i, cells) for i, cells in enumerate(raw, start=1)]
+                sheets.append(_sheet_from_raw_rows(ws.title, rows_with_nums, date_system=date_system))
             wb.close()
             return sheets, {'reader': 'openpyxl_fallback', 'date_system': date_system, 'error_stdlib': str(exc)[:200]}
         except Exception as exc2:
@@ -640,26 +659,8 @@ def read_xls(path):
     sheets = []
     for name in book.sheet_names():
         ws = book.sheet_by_name(name)
-        raw = [[ws.cell_value(r, c) for c in range(ws.ncols)] for r in range(ws.nrows)]
-        while raw and not any(str(c).strip() for c in raw[0]):
-            raw.pop(0)
-        if not raw:
-            sheets.append({'name': name, 'headers': [], 'original_headers': [], 'rows': [], 'source_rows': [], 'date_system': date_system, 'warnings': ['empty_sheet']})
-            continue
-        headers, mapping = _rename_duplicate_headers([str(c) for c in raw[0]])
-        rows = []
-        src_rows = []
-        for i, cells in enumerate(raw[1:], start=2):
-            if not any(str(c).strip() for c in cells):
-                continue
-            cells = ['' if c is None else c for c in cells]
-            if len(cells) < len(headers):
-                cells += [''] * (len(headers) - len(cells))
-            rec = {headers[j]: cells[j] for j in range(len(headers))}
-            rec['_source_row'] = i
-            rows.append(rec)
-            src_rows.append(i)
-        sheets.append({'name': name, 'headers': headers, 'original_headers': [str(c) for c in raw[0]], 'rows': rows, 'source_rows': src_rows, 'date_system': date_system, 'warnings': [], 'width_issues': [], 'header_mapping': mapping})
+        rows_with_nums = [(r + 1, [ws.cell_value(r, c) for c in range(ws.ncols)]) for r in range(ws.nrows)]
+        sheets.append(_sheet_from_raw_rows(name, rows_with_nums, date_system=date_system))
     book.release_resources()
     return sheets, {'reader': 'xlrd', 'date_system': date_system}
 

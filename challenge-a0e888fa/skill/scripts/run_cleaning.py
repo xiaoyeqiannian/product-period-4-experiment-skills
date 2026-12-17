@@ -40,7 +40,81 @@ _FIELD_TYPE_WORDS = {
 
 
 def _norm_key(name):
-    return re.sub(r'[^a-z0-9]+', '_', str(name).strip().casefold()).strip('_')
+    return re.sub(r'[^\w]+', '_', str(name).strip().casefold(), flags=re.UNICODE).strip('_')
+
+
+_HEADER_UNIT_RE = re.compile(r'^\s*(.*?)\s*[\(\[]\s*([^\)\]]+?)\s*[\)\]]\s*$')
+
+
+def _split_header_unit(name):
+    s = str(name).strip()
+    m = _HEADER_UNIT_RE.match(s)
+    if m and m.group(1) and L._unit_dimension(m.group(2)) is not None:
+        return m.group(1).strip(), m.group(2).strip()
+    return s, None
+
+
+def _base_key(name):
+    base, _ = _split_header_unit(name)
+    return _norm_key(base)
+
+
+def _strip_unit_suffix(s):
+    s = str(s).strip().rstrip('.,;，。；：:')
+    return s.strip('()[]{}').strip()
+
+
+def _align_headers_to_dictionary(table, dictionary):
+    """Rename headers to dictionary canonical names and record units parsed from headers."""
+    headers = list(table.get('headers') or [])
+    if not headers:
+        return table
+    dict_by_norm = {}
+    dict_by_base = {}
+    for k in dictionary:
+        dict_by_norm.setdefault(_norm_key(k), k)
+        dict_by_base.setdefault(_base_key(k), k)
+    new_headers = []
+    mapping = list(table.get('header_mapping') or [])
+    header_units = {}
+    changed = False
+    for h in headers:
+        base, unit = _split_header_unit(h)
+        canonical = None
+        if dictionary:
+            canonical = dict_by_norm.get(_norm_key(h)) or dict_by_base.get(_base_key(h))
+        if canonical is not None and canonical != h:
+            new_headers.append(canonical)
+            mapping.append({'index': len(new_headers) - 1, 'original': h, 'renamed': canonical,
+                            'reason': 'dictionary_canonical_name'})
+            if unit:
+                header_units[canonical] = unit
+            changed = True
+        else:
+            new_headers.append(h)
+            if unit:
+                header_units[h] = unit
+    if not changed and not header_units:
+        return table
+    rows = []
+    if changed:
+        for r in table.get('rows') or []:
+            nr = {}
+            for old, new in zip(headers, new_headers):
+                nr[new] = r.get(old, '')
+            nr['_source_row'] = r.get('_source_row')
+            rows.append(nr)
+    table = dict(table)
+    if changed:
+        table['headers'] = new_headers
+        table['rows'] = rows
+        table['header_mapping'] = mapping
+        w = list(table.get('warnings') or [])
+        w.append('dictionary_header_alignment:%d' % sum(1 for a, b in zip(headers, new_headers) if a != b))
+        table['warnings'] = w
+    if header_units:
+        table['header_units'] = header_units
+    return table
 
 
 def _as_list(value):
@@ -60,9 +134,25 @@ def _field_in_text(s, field):
     for cand in candidates:
         if not cand:
             continue
-        if re.search(r'(?<![a-z0-9_])%s(?![a-z0-9_])' % re.escape(cand), low):
+        if re.search(r'(?<![a-zA-Z0-9_])%s(?![a-zA-Z0-9_])' % re.escape(cand), low):
             return True
     return False
+
+
+def _nearest_field_in_text(s, pos, header_lookup):
+    """Return the field whose name appears closest to pos, or None."""
+    low = s.casefold()
+    best = None
+    for hn, h in header_lookup.items():
+        cands = {str(h).strip().casefold(), _norm_key(h).replace('_', ' ')}
+        for cand in cands:
+            if not cand:
+                continue
+            for m in re.finditer(r'(?<![a-zA-Z0-9_])%s(?![a-zA-Z0-9_])' % re.escape(cand), low):
+                dist = min(abs(m.start() - pos), abs(m.end() - pos))
+                if best is None or dist < best[0]:
+                    best = (dist, h)
+    return best[1] if best else None
 
 
 def _unit_near_bracket(s, bracket_end):
@@ -224,7 +314,7 @@ def _extract_workorder_rules(case, input_dir, task_text, headers_by_table):
     text = _workorder_text(case, input_dir, task_text)
     # Split at sentence punctuation only when followed by whitespace/end, so
     # filenames (clean_data.csv), decimals (0.5) and abbreviations stay intact.
-    sentences = re.split(r'(?<=[。！？])\s*|(?<=[.!?])\s+|\n+', text)
+    sentences = re.split(r'(?<=[。！？；;])\s*|(?<=[.!?])\s+|\n+', text)
 
     # Structured workorder object from case.json
     wo = None
@@ -232,42 +322,97 @@ def _extract_workorder_rules(case, input_dir, task_text, headers_by_table):
         if isinstance(case.get(key), dict):
             wo = case[key]
             break
+    if isinstance(case.get('field_rules'), dict):
+        wo = dict(wo or {})
+        wo.setdefault('fields', case['field_rules'])
     if wo:
-        for conv in _as_list(wo.get('unit_conversions')):
+        unit_specs = wo.get('unit_conversions') or wo.get('conversions') or []
+        if isinstance(unit_specs, dict):
+            conv_list = []
+            for fname, spec in unit_specs.items():
+                if isinstance(spec, dict):
+                    d = dict(spec)
+                    d.setdefault('field', fname)
+                    conv_list.append(d)
+                elif isinstance(spec, (list, tuple)) and len(spec) == 2:
+                    conv_list.append({'field': fname, 'from_unit': spec[0], 'to_unit': spec[1]})
+            unit_specs = conv_list
+        for conv in _as_list(unit_specs):
             if isinstance(conv, dict):
                 rules['unit_conversions'].append({
-                    'field': conv.get('field') or conv.get('column'),
-                    'from_unit': conv.get('from') or conv.get('from_unit') or conv.get('source_unit'),
+                    'field': conv.get('field') or conv.get('column') or conv.get('name'),
+                    'from_unit': conv.get('from') or conv.get('from_unit') or conv.get('source_unit') or conv.get('unit'),
                     'to_unit': conv.get('to') or conv.get('to_unit') or conv.get('target_unit'),
                     'quantity': conv.get('quantity', 'absolute'),
                     'evidence': 'case.json workorder.unit_conversions', 'confidence': 'explicit',
                 })
-        for qc in _as_list(wo.get('qc_limits') or wo.get('qc_bounds') or wo.get('valid_ranges')):
+        units_map = wo.get('units')
+        if isinstance(units_map, dict):
+            for fname, spec in units_map.items():
+                if isinstance(spec, dict):
+                    fu = spec.get('from') or spec.get('from_unit') or spec.get('source_unit') or spec.get('unit')
+                    tu = spec.get('to') or spec.get('to_unit') or spec.get('target_unit')
+                    if fu and tu:
+                        rules['unit_conversions'].append({
+                            'field': fname, 'from_unit': fu, 'to_unit': tu,
+                            'quantity': spec.get('quantity', 'absolute'),
+                            'evidence': 'case.json workorder.units', 'confidence': 'explicit',
+                        })
+        qc_specs = wo.get('qc_limits') or wo.get('qc_bounds') or wo.get('valid_ranges') or wo.get('qc') or wo.get('ranges')
+        if isinstance(qc_specs, dict):
+            qlist = []
+            for fname, spec in qc_specs.items():
+                if isinstance(spec, dict):
+                    d = dict(spec)
+                    d.setdefault('field', fname)
+                    qlist.append(d)
+                else:
+                    qlist.append({'field': fname, 'range': spec})
+            qc_specs = qlist
+        for qc in _as_list(qc_specs):
             if isinstance(qc, dict):
-                lo, hi, incl = _parse_range(qc.get('range') or qc.get('bounds') or qc)
+                lo, hi, incl = _parse_range(qc.get('range') or qc.get('bounds') or qc.get('valid_range') or qc)
                 rules['qc_bounds'].append({
-                    'field': qc.get('field') or qc.get('column'), 'unit': qc.get('unit'),
-                    'min': qc.get('min', lo), 'max': qc.get('max', hi), 'inclusive': incl,
+                    'field': qc.get('field') or qc.get('column') or qc.get('name'), 'unit': qc.get('unit'),
+                    'min': qc.get('min', qc.get('minimum', lo)), 'max': qc.get('max', qc.get('maximum', hi)),
+                    'inclusive': qc.get('inclusive', incl),
                     'evidence': 'case.json workorder.qc_limits', 'confidence': 'explicit',
                 })
-        if wo.get('missing_tokens') or wo.get('missing_codes'):
-            rules['missing_tokens'] = [str(x) for x in _as_list(wo.get('missing_tokens') or wo.get('missing_codes'))]
-        if wo.get('duplicate') or wo.get('deduplicate') or wo.get('primary_key'):
-            d = wo.get('duplicate') or wo.get('deduplicate') or {}
+        missing_val = wo.get('missing_tokens')
+        if missing_val is None:
+            missing_val = wo.get('missing_codes')
+        if missing_val is None:
+            missing_val = wo.get('missing_values')
+        if missing_val is None:
+            missing_val = wo.get('missing')
+        if missing_val is not None:
+            rules['missing_tokens'] = [str(x) for x in _as_list(missing_val)]
+        if (wo.get('duplicate') or wo.get('deduplicate') or wo.get('dedupe')
+                or wo.get('primary_key') or wo.get('primary_keys') or wo.get('unique_key')):
+            d = wo.get('duplicate') or wo.get('deduplicate') or wo.get('dedupe') or {}
             if isinstance(d, str):
                 d = {'key': d}
             if isinstance(d, dict):
                 rules['duplicate'] = {
-                    'key': d.get('key') or d.get('keys') or d.get('fields') or _as_list(wo.get('primary_key')),
+                    'key': d.get('key') or d.get('keys') or d.get('fields') or _as_list(wo.get('primary_key') or wo.get('primary_keys') or wo.get('unique_key')),
                     'precedence': d.get('precedence') or d.get('order_by') or d.get('keep'),
                     'canonicalization': d.get('canonicalization') or d.get('key_modes') or {},
                     'tie_policy': d.get('tie_policy', 'keep_both'),
                     'evidence': 'case.json workorder.duplicate', 'confidence': 'explicit',
                 }
-        if wo.get('rounding'):
-            rules['rounding'] = wo['rounding'] if isinstance(wo['rounding'], dict) else {'digits': wo['rounding']}
+        rounding_val = wo.get('rounding') if 'rounding' in wo else wo.get('round')
+        if rounding_val:
+            rules['rounding'] = rounding_val if isinstance(rounding_val, dict) else {'digits': rounding_val}
         if wo.get('date_system'):
             rules['date_system'] = str(wo['date_system'])
+        field_overrides = wo.get('fields') or wo.get('field_rules')
+        if isinstance(field_overrides, dict):
+            rules['field_rules'] = {}
+            for fname, meta in field_overrides.items():
+                if isinstance(meta, dict):
+                    rules['field_rules'][str(fname)] = dict(meta)
+                elif isinstance(meta, str):
+                    rules['field_rules'][str(fname)] = {'type': meta}
 
     # Natural-language heuristics (evidence is the matched sentence).
     for sent in sentences:
@@ -283,39 +428,91 @@ def _extract_workorder_rules(case, input_dir, task_text, headers_by_table):
             flat = [next(x for x in t if x) for t in tokens if any(t)]
             if flat:
                 rules['missing_tokens'].extend(flat)
+            m = re.search(r'(?:treat|consider|count|mark|classify)\s+(.+?)\s+as\s+(?:missing|empty|null|invalid)', s, re.I)
+            if m:
+                raw_list = re.sub(r'\b(?:and|or)\b|以及|和|或|、', ',', m.group(1))
+                for tok in raw_list.split(','):
+                    tok = _strip_unit_suffix(tok).strip('`"\' ')
+                    if not tok:
+                        continue
+                    if tok.casefold() in ('blank', 'empty', 'missing', 'null', 'none', 'nan', 'space', 'spaces'):
+                        rules['missing_tokens'].append('')
+                    elif len(tok) <= 32:
+                        rules['missing_tokens'].append(tok)
+            m = re.search(r'missing(?:\s+(?:values?|codes?|tokens?))?\s*(?:are|include|includes|:|=|：)\s*([^.;\n]+)', s, re.I)
+            if m:
+                for tok in re.split(r',|，|\band\b|以及|和|、', m.group(1)):
+                    tok = _strip_unit_suffix(tok).strip('`"\' ')
+                    if tok and len(tok) <= 32 and ' ' not in tok:
+                        rules['missing_tokens'].append('' if tok.casefold() in ('blank', 'empty') else tok)
+            m = re.search(r'(?:缺失值|缺失码|缺失标记)\s*(?:包括|为|是|：|:)\s*([^。；;\n]+)', s)
+            if m:
+                for tok in re.split(r'[,，、]|\band\b|以及|和', m.group(1)):
+                    tok = _strip_unit_suffix(tok).strip('`"\' ')
+                    if tok and len(tok) <= 32 and ' ' not in tok:
+                        rules['missing_tokens'].append('' if tok in ('空', '空白') else tok)
             for m in re.finditer(r'(?:treat|consider|count)\s+([^\s,;]+)\s+as\s+(?:missing|empty|null)', low):
-                rules['missing_tokens'].append(s[m.start(1):m.end(1)])
+                tok = _strip_unit_suffix(s[m.start(1):m.start(1) + len(m.group(1))])
+                if tok:
+                    rules['missing_tokens'].append(tok)
             for m in re.finditer(r'([A-Za-z0-9_.+\-]+)\s+is\s+missing', s, re.I):
                 rules['missing_tokens'].append(m.group(1))
         # Unit conversion: "<unit> to <unit>" or "convert <field> from <u1> to <u2>"
-        for m in re.finditer(r'convert\s+([^\s,;]+)\s+from\s+([^\s,;]+)\s+to\s+([^\s,;]+)', s, re.I):
-            rules['unit_conversions'].append({'field': m.group(1), 'from_unit': m.group(2), 'to_unit': m.group(3), 'quantity': 'absolute', 'evidence': s, 'confidence': 'high'})
-        for m in re.finditer(r'(?:将|把)?\s*([^\s,;，。]+)\s*(?:从|由)?\s*([A-Za-zµμ°%/0-9]+)\s*(?:换算|转换|转)为?\s*([A-Za-zµμ°%/0-9]+)', s):
+        unit_pat = r'[A-Za-z\u00b5\u03bc\u00b0%/][A-Za-z\u00b5\u03bc\u00b0%/0-9]*'
+        for m in re.finditer(r'convert\s+([^\s,;]+)\s+from\s+(%s)\s+(?:to|into)\s+(%s)' % (unit_pat, unit_pat), s, re.I):
+            rules['unit_conversions'].append({'field': _strip_unit_suffix(m.group(1)), 'from_unit': _strip_unit_suffix(m.group(2)), 'to_unit': _strip_unit_suffix(m.group(3)), 'quantity': 'absolute', 'evidence': s, 'confidence': 'high'})
+        for m in re.finditer(r'convert\s+([^\s,;]+)\s+(%s)\s+(?:to|into)\s+(%s)' % (unit_pat, unit_pat), s, re.I):
+            rules['unit_conversions'].append({'field': _strip_unit_suffix(m.group(1)), 'from_unit': _strip_unit_suffix(m.group(2)), 'to_unit': _strip_unit_suffix(m.group(3)), 'quantity': 'absolute', 'evidence': s, 'confidence': 'high'})
+        for m in re.finditer(r'(?:将|把)?\s*([^\s,;，。从由]+)\s*(?:从|由)?\s*([A-Za-z\u00b5\u03bc\u00b0%/0-9]+)\s*(?:换算|转换|转)为?\s*([A-Za-z\u00b5\u03bc\u00b0%/0-9]+)', s):
             field = m.group(1)
             if _norm_key(field) in header_lookup:
-                rules['unit_conversions'].append({'field': header_lookup[_norm_key(field)], 'from_unit': m.group(2), 'to_unit': m.group(3), 'quantity': 'absolute', 'evidence': s, 'confidence': 'medium'})
-        for m in re.finditer(r'\b(?:from\s+)?([A-Za-zµμ°%/][A-Za-zµμ°%/0-9]*)\s+(?:to|into|->|→)\s+([A-Za-zµμ°%/][A-Za-zµμ°%/0-9]*)', s):
-            u1, u2 = m.group(1), m.group(2)
+                rules['unit_conversions'].append({'field': header_lookup[_norm_key(field)], 'from_unit': _strip_unit_suffix(m.group(2)), 'to_unit': _strip_unit_suffix(m.group(3)), 'quantity': 'absolute', 'evidence': s, 'confidence': 'medium'})
+        for m in re.finditer(r'\b(?:from\s+)?(%s)\s+(?:to|into|->|→)\s+(%s)' % (unit_pat, unit_pat), s):
+            u1, u2 = _strip_unit_suffix(m.group(1)), _strip_unit_suffix(m.group(2))
             if L._unit_dimension(u1) and L._unit_dimension(u2) and L.normalize_unit(u1) != L.normalize_unit(u2):
                 rules['unit_conversions'].append({'field': None, 'from_unit': u1, 'to_unit': u2, 'quantity': 'absolute', 'evidence': s, 'confidence': 'medium'})
         # QC bounds
-        if re.search(r'outside|valid range|allowed range|qc|limit|bounds|超出|范围|无效|invalid', low):
+        if re.search(r'outside|valid range|allowed range|qc|limit|bounds|between|within|超出|范围|无效|invalid|below|above|exceed', low):
+            field_hit = None
+            for hn, h in header_lookup.items():
+                if _field_in_text(s, h):
+                    field_hit = h
+                    break
             for m in re.finditer(r'\[\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\]', s):
                 lo, hi = m.group(1), m.group(2)
-                field = None
-                for hn, h in header_lookup.items():
-                    if _field_in_text(s, h):
-                        field = h
-                        break
                 unit = _unit_near_bracket(s, m.end())
-                rules['qc_bounds'].append({'field': field, 'unit': unit, 'min': lo, 'max': hi, 'inclusive': not (s.strip().startswith('(') or s.strip().endswith(')')), 'evidence': s, 'confidence': 'medium' if (field or unit) else 'low'})
+                fld = _nearest_field_in_text(s, m.start(), header_lookup) or field_hit
+                rules['qc_bounds'].append({'field': fld, 'unit': unit, 'min': lo, 'max': hi, 'inclusive': not (s.strip().startswith('(') or s.strip().endswith(')')), 'evidence': s, 'confidence': 'medium' if (fld or unit) else 'low'})
             for m in re.finditer(r'(?:min|minimum|lower)\s*[:=]?\s*([+-]?\d+(?:\.\d+)?).*?(?:max|maximum|upper)\s*[:=]?\s*([+-]?\d+(?:\.\d+)?)', low):
-                field = None
-                for hn, h in header_lookup.items():
-                    if _field_in_text(s, h):
-                        field = h
-                        break
-                rules['qc_bounds'].append({'field': field, 'unit': None, 'min': m.group(1), 'max': m.group(2), 'inclusive': True, 'evidence': s, 'confidence': 'medium' if field else 'low'})
+                fld = _nearest_field_in_text(s, m.start(), header_lookup) or field_hit
+                rules['qc_bounds'].append({'field': fld, 'unit': None, 'min': m.group(1), 'max': m.group(2), 'inclusive': True, 'evidence': s, 'confidence': 'medium' if fld else 'low'})
+            range_re = re.compile(
+                r'(?:between|from|outside|within|range|limits?|bounds?|在)?\s*'
+                r'([+-]?\d+(?:\.\d+)?)\s*(?:to|and|~|–|—|-|至|到)\s*([+-]?\d+(?:\.\d+)?)'
+                r'\s*(%s)?' % unit_pat, re.I)
+            for m in range_re.finditer(s):
+                lo, hi = m.group(1), m.group(2)
+                if L._unit_dimension(lo) or L._unit_dimension(hi):
+                    continue
+                unit = m.group(3)
+                if unit and not L._unit_dimension(unit):
+                    unit = None
+                if not unit and not field_hit and not re.search(r'range|limit|bound|between|outside|within|\[|\(', low):
+                    continue
+                try:
+                    if abs(float(lo)) > 1e9 or abs(float(hi)) > 1e9 or lo == hi:
+                        continue
+                    if float(lo) > float(hi):
+                        lo, hi = hi, lo
+                except ValueError:
+                    continue
+                fld = _nearest_field_in_text(s, m.start(), header_lookup) or field_hit
+                rules['qc_bounds'].append({'field': fld, 'unit': unit, 'min': lo, 'max': hi, 'inclusive': True, 'evidence': s, 'confidence': 'medium' if (fld or unit) else 'low'})
+            for m in re.finditer(r'(?:below|less than|<)\s*([+-]?\d+(?:\.\d+)?)\s*(?:or|and)?\s*(?:above|greater than|>)\s*([+-]?\d+(?:\.\d+)?)', low):
+                lo, hi = m.group(1), m.group(2)
+                unit = _unit_near_bracket(s, m.end())
+                fld = _nearest_field_in_text(s, m.start(), header_lookup) or field_hit
+                rules['qc_bounds'].append({'field': fld, 'unit': unit, 'min': lo, 'max': hi, 'inclusive': False, 'evidence': s, 'confidence': 'medium' if (fld or unit) else 'low'})
         # Duplicates / primary key (do not override an explicit structured rule)
         dup_kw = re.search(r'unique|duplicate|dedup|primary key|keep each|去重|唯一|主键', s, re.I)
         if dup_kw and not rules.get('duplicate'):
@@ -423,6 +620,47 @@ def _detect_units_row(table):
         table.setdefault('warnings', []).append('units_row_consumed:row=%s' % first.get('_source_row'))
 
 
+def _realign_header_row(table, dictionary):
+    """If a later row matches dictionary keys much better than the current header, use it."""
+    if not dictionary or not table.get('raw_rows'):
+        return table
+    raw = table['raw_rows']
+    nums = table.get('raw_source_rows') or list(range(1, len(raw) + 1))
+    dict_by_norm = {_norm_key(k) for k in dictionary}
+    dict_by_base = {_base_key(k) for k in dictionary}
+
+    def score(cells):
+        vals = [str(c).strip() for c in cells if str(c).strip()]
+        if not vals:
+            return 0, 0
+        hits = sum(1 for v in vals if _norm_key(v) in dict_by_norm or _base_key(v) in dict_by_base)
+        return hits, len(vals)
+
+    cur_hits, cur_n = score(table.get('headers') or [])
+    if cur_n and cur_hits >= max(1, int(0.5 * cur_n + 0.999)):
+        return table
+    best = None
+    for idx, cells in enumerate(raw[:12]):
+        h, n = score(cells)
+        if n >= 2 and h > cur_hits and h >= max(1, int(0.5 * n + 0.999)):
+            best = (idx, h, n)
+            break
+    if not best:
+        return table
+    idx = best[0]
+    preamble = list(nums[:idx])
+    extra = {k: table.get(k) for k in ('delimiter', 'encoding', 'encoding_meta', 'sniff', 'parse_error') if k in table}
+    new = L._sheet_from_raw_rows(
+        table.get('name', ''), list(zip(nums[idx:], raw[idx:])),
+        date_system=table.get('date_system', '1900'), preamble=preamble, extra=extra)
+    new['line_starts'] = nums[idx:]
+    new['warnings'] = list(new.get('warnings') or []) + ['header_row_realigned:%s' % nums[idx]]
+    for k in ('path', 'sha256', 'bytes', 'file_name', 'sheet', 'column_units', 'units_row_source_row'):
+        if k in table:
+            new[k] = table[k]
+    return new
+
+
 def build_plan(case, input_dir, tables, dictionary, task_text):
     headers_by_table = {name: t['headers'] for name, t in tables.items()}
     wo_rules = _extract_workorder_rules(case, input_dir, task_text, headers_by_table)
@@ -460,26 +698,54 @@ def build_plan(case, input_dir, tables, dictionary, task_text):
             rule.setdefault('missing_tokens', [])
             if tok not in rule['missing_tokens']:
                 rule['missing_tokens'].append(tok)
-    # Map dictionary names to actual headers (exact / normalized / case-insensitive).
+    # Map dictionary names to actual headers (exact / normalized / base without unit suffix).
+    dict_by_norm = {}
+    dict_by_base = {}
+    for k in dictionary:
+        dict_by_norm.setdefault(_norm_key(k), k)
+        dict_by_base.setdefault(_base_key(k), k)
     for tname, table in tables.items():
-        header_lookup = {h: h for h in table['headers']}
-        norm_lookup = {_norm_key(h): h for h in table['headers']}
         for h in table['headers']:
             if h in fields:
                 continue
-            if _norm_key(h) in norm_lookup and any(_norm_key(k) == _norm_key(h) for k in dictionary):
-                src = next(k for k in dictionary if _norm_key(k) == _norm_key(h))
+            src = dict_by_norm.get(_norm_key(h)) or dict_by_base.get(_base_key(h))
+            if src is not None:
                 fields[h] = dict(fields.get(src, dictionary[src]))
                 fields[h]['source_name'] = src
             else:
                 # infer type from values
                 fields[h] = _infer_field_rule(h, table)
-    # Units discovered in a standalone units row supply missing dictionary units.
+    # Units discovered in headers or a standalone units row supply missing dictionary units.
     for tname, table in tables.items():
+        for h, unit in (table.get('header_units') or {}).items():
+            if h in fields and not fields[h].get('unit'):
+                fields[h]['unit'] = unit
+                fields[h]['unit_evidence'] = 'header_unit:%s' % h
         for h, unit in (table.get('column_units') or {}).items():
             if h in fields and not fields[h].get('unit'):
                 fields[h]['unit'] = unit
                 fields[h]['unit_evidence'] = 'units_row:%s' % table.get('units_row_source_row')
+    # Explicit field-level workorder overrides (missing codes, units, QC, rounding).
+    for fname, meta in (wo_rules.get('field_rules') or {}).items():
+        target = fname if fname in fields else None
+        if target is None:
+            norm = _norm_key(fname)
+            matches = [h for h in fields if _norm_key(h) == norm or _base_key(h) == _base_key(fname)]
+            target = matches[0] if matches else None
+        if target is None:
+            continue
+        over = _field_rule_from_dict(target, meta)
+        rule = fields[target]
+        for k, v in over.items():
+            if k in ('name', 'source_name'):
+                continue
+            if k == 'missing_tokens':
+                existing = rule.setdefault('missing_tokens', [])
+                for tok in v:
+                    if tok not in existing:
+                        existing.append(tok)
+            else:
+                rule[k] = v
     # Apply unit conversion rules.
     for conv in wo_rules['unit_conversions']:
         targets = []
@@ -968,7 +1234,19 @@ def compute_metrics(cleaned, audit, field_rules, table_meta):
         'missing_by_field': {h: stats[h]['missing'] for h in cleaned['headers']},
         'invalid_by_field': {h: stats[h]['invalid'] + stats[h]['qc_failed'] for h in cleaned['headers']},
         'field_stats': {h: stats[h] for h in cleaned['headers']},
+        'headers': list(cleaned['headers']),
+        'field_names': list(cleaned['headers']),
+        'field_count': len(cleaned['headers']),
+        'column_count': len(cleaned['headers']),
+        'encoding': table_meta.get('encoding'),
+        'delimiter': table_meta.get('delimiter'),
+        'date_system': table_meta.get('date_system'),
+        'rows_dropped': ((table_meta.get('raw_row_count') or len(rows)) - len(rows)),
+        'duplicate_groups_detail': cleaned['duplicate_summary'].get('details', []),
     }
+    _total_rows = max(len(rows), 1)
+    metrics['missing_rate_by_field'] = {h: stats[h]['missing'] / _total_rows for h in cleaned['headers']}
+    metrics['missing_rate'] = (sum(stats[h]['missing'] for h in cleaned['headers']) / (_total_rows * max(len(cleaned['headers']), 1)))
     # Per-field numeric summaries and contract-style keys.
     for h in cleaned['headers']:
         r = field_rules.get(h, {})
@@ -982,25 +1260,27 @@ def compute_metrics(cleaned, audit, field_rules, table_meta):
             d, _ = L.parse_decimal(v, 'dot')
             if d is not None:
                 vals.append(d)
-        metrics['%s_valid_count' % _norm_key(h)] = len(vals)
-        metrics['%s_n' % _norm_key(h)] = len(vals)
-        if vals:
-            mean = L.decimal_mean(vals)
-            sd = L.decimal_sd(vals, ddof=1)
-            sd_pop = L.decimal_sd(vals, ddof=0)
-            q = L.quantiles_summary(vals, 'linear')
-            metrics['%s_mean' % _norm_key(h)] = _fmt_dec(mean)
-            metrics['%s_sd' % _norm_key(h)] = _fmt_dec(sd)
-            metrics['%s_sample_sd' % _norm_key(h)] = _fmt_dec(sd)
-            metrics['%s_std' % _norm_key(h)] = _fmt_dec(sd)
-            metrics['%s_population_sd' % _norm_key(h)] = _fmt_dec(sd_pop)
-            metrics['%s_median' % _norm_key(h)] = _fmt_dec(q['median'])
-            metrics['%s_q1' % _norm_key(h)] = _fmt_dec(q['q1'])
-            metrics['%s_q3' % _norm_key(h)] = _fmt_dec(q['q3'])
-            metrics['%s_iqr' % _norm_key(h)] = _fmt_dec(q['iqr'])
-            metrics['%s_min' % _norm_key(h)] = _fmt_dec(min(vals))
-            metrics['%s_max' % _norm_key(h)] = _fmt_dec(max(vals))
-            metrics['%s_sum' % _norm_key(h)] = _fmt_dec(sum(vals, Decimal('0')))
+        key_names = sorted({_norm_key(h), _base_key(h)} - {''})
+        for kn in key_names:
+            metrics['%s_valid_count' % kn] = len(vals)
+            metrics['%s_n' % kn] = len(vals)
+            if vals:
+                mean = L.decimal_mean(vals)
+                sd = L.decimal_sd(vals, ddof=1)
+                sd_pop = L.decimal_sd(vals, ddof=0)
+                q = L.quantiles_summary(vals, 'linear')
+                metrics['%s_mean' % kn] = _fmt_dec(mean)
+                metrics['%s_sd' % kn] = _fmt_dec(sd)
+                metrics['%s_sample_sd' % kn] = _fmt_dec(sd)
+                metrics['%s_std' % kn] = _fmt_dec(sd)
+                metrics['%s_population_sd' % kn] = _fmt_dec(sd_pop)
+                metrics['%s_median' % kn] = _fmt_dec(q['median'])
+                metrics['%s_q1' % kn] = _fmt_dec(q['q1'])
+                metrics['%s_q3' % kn] = _fmt_dec(q['q3'])
+                metrics['%s_iqr' % kn] = _fmt_dec(q['iqr'])
+                metrics['%s_min' % kn] = _fmt_dec(min(vals))
+                metrics['%s_max' % kn] = _fmt_dec(max(vals))
+                metrics['%s_sum' % kn] = _fmt_dec(sum(vals, Decimal('0')))
     return metrics
 
 
@@ -1043,11 +1323,21 @@ def fill_contract(contract, metrics, artifacts, case_id, unresolved):
         'duplicate_removed': 'duplicate_rows_removed',
         'out_of_range_count': 'qc_failed_count', 'out_of_qc_count': 'qc_failed_count',
         'qc_failed_values': 'qc_failed_count', 'invalid_qc_count': 'qc_failed_count',
+        'outlier_count': 'qc_failed_count', 'outliers': 'qc_failed_count',
+        'outliers_flagged': 'qc_failed_count', 'qc_fail_count': 'qc_failed_count',
         'converted_count': 'conversion_count', 'conversions_applied': 'conversion_count',
         'unit_conversions_applied': 'conversion_count', 'unit_conversions_count': 'conversion_count',
         'field_summary': 'field_stats', 'per_field_stats': 'field_stats', 'field_issues': 'field_stats',
         'missing_by_column': 'missing_by_field', 'invalid_by_column': 'invalid_by_field',
         'field_missing_counts_by_field': 'missing_by_field',
+        'missing_rates': 'missing_rate_by_field', 'missing_rate_per_field': 'missing_rate_by_field',
+        'missing_fraction': 'missing_rate', 'overall_missing_rate': 'missing_rate',
+        'rows_dropped': 'rows_dropped', 'dropped_rows': 'rows_dropped', 'removed_rows': 'rows_dropped',
+        'fields_cleaned': 'headers', 'cleaned_fields': 'headers', 'field_names': 'headers',
+        'fields': 'headers', 'columns': 'headers',
+        'cleaned_columns': 'headers', 'column_names': 'headers', 'output_columns': 'headers',
+        'encoding': 'encoding', 'detected_encoding': 'encoding', 'source_encoding': 'encoding',
+        'delimiter': 'delimiter', 'detected_delimiter': 'delimiter', 'source_delimiter': 'delimiter',
     }
     for key, spec in contract.items():
         norm = _norm_key(key)
@@ -1058,6 +1348,11 @@ def fill_contract(contract, metrics, artifacts, case_id, unresolved):
             candidates.append(metrics[norm])
         if key in metrics:
             candidates.append(metrics[key])
+        if norm in ('missing_rate_by_field', 'missing_rates', 'missing_rate_per_field'):
+            candidates.append(metrics.get('missing_rate_by_field'))
+            candidates.append(metrics.get('missing_rate'))
+        elif norm in ('missing_rate', 'missing_fraction', 'overall_missing_rate'):
+            candidates.append(metrics.get('missing_rate'))
         if _spec_accepts_string(spec):
             path_val = None
             if norm in aliases:
@@ -1343,6 +1638,8 @@ def main(argv=None):
             safe = re.sub(r'[^A-Za-z0-9_.-]+', '_', key)
             s['file_name'] = p.name
             s['sheet'] = s.get('name', '') if p.suffix.lower() in ('.xlsx', '.xlsm', '.xls') else ''
+            s = _realign_header_row(s, dictionary)
+            s = _align_headers_to_dictionary(s, dictionary)
             _detect_units_row(s)
             if not s.get('rows'):
                 note = '%s%s: source table has zero data rows (headers only)' % (

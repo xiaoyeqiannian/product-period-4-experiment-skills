@@ -1,6 +1,6 @@
 ---
 name: research-data-cleaning
-version: 2.0.0
+version: 2.1.0
 description: Rule-driven, evidence-first cleaning of scientific tables and reports. Reads the runtime case, data dictionary, per-metric units/QC rules and explicit cleaning work order, repairs storage/encoding faults without silent loss, and delivers a cleaned table, row/field audit trail, rules, quality report and contract-complete result.json with an independent self-check.
 ---
 
@@ -32,7 +32,7 @@ python3 "$SKILL_DIR/scripts/run_cleaning.py" --input /input --work /app/work --o
 python3 "$SKILL_DIR/scripts/verify_outputs.py" --input /input --output /app/output --work /app/work
 ```
 
-`run_cleaning.py` automatically decodes BOM/UTF-16/legacy files, sniffs delimiters, preserves source line/sheet numbers, renames duplicate columns without dropping values, parses numbers with `Decimal`, converts units with explicit factors/dimensions, applies QC bounds after conversion and before rounding, deduplicates only on an explicit key/precedence, and writes the artifacts above. Its natural-language rule extraction is best-effort; always inspect `/app/work/rules/plan.json`. If a rule was missed or misread, write `/app/work/plan.json` (same shape) and re-run with `--plan /app/work/plan.json`, or write a case-specific script that imports `scripts/clean_lib.py`.
+`run_cleaning.py` automatically decodes BOM/UTF-16/legacy files (including GBK/Big5 mojibake repair), sniffs delimiters, preserves source line/sheet numbers, trims headers and aligns them to dictionary names (parsing units written as `name (unit)`), detects single- or multi-cell caption/preamble rows and re-aligns the header to dictionary keys, ignores stray trailing empty cells without inventing a phantom column, renames duplicate columns without dropping values, parses numbers with `Decimal`, converts units with explicit factors/dimensions, applies QC bounds after conversion and before rounding, deduplicates only on an explicit key/precedence, and writes the artifacts above. Its natural-language rule extraction is best-effort (handles English/Chinese clauses split by `.`/`;`/`；`/`。`, missing-token lists, unit conversions, ranges such as `0 to 5000 ug/L` or `0 至 5000 μg/L`, and common contract synonyms); always inspect `/app/work/rules/plan.json`. If a rule was missed or misread, write `/app/work/plan.json` (same shape) and re-run with `--plan /app/work/plan.json`, or write a case-specific script that imports `scripts/clean_lib.py`.
 
 Useful primitives in `scripts/clean_lib.py`: `decode_bytes`, `sniff_delimiter`, `read_table`, `classify_token`, `parse_decimal`, `convert_unit`, `excel_serial_to_datetime`, `parse_datetime`, `canonicalize_key_value`, `row_key`, `decimal_mean`, `decimal_sd`, `decimal_quantile`, `round_decimal`, `write_csv_strict`, `strict_json_loads`, `manifest_files`.
 
