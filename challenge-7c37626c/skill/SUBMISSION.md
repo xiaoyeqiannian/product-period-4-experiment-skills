@@ -1,5 +1,9 @@
 # SUBMISSION — 公式解析与数学推理（v3.0.0）
 
+> v3b 预检修复：示例 MathML 内容不变，仅改存为 `examples/example-mathml.txt`，
+> 以通过平台 Skill 资源类型预检（`unsupported Skill resource: example-mathml.xml`）；
+> 运行时输入 `/input/artifacts/*.xml` 仍按原文件名读取。
+
 ## 好任务
 
 科研阅读里的公式经常以出版商 XML / MathML、派生公式子集或纯文本形式出现。
