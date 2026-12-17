@@ -1,0 +1,81 @@
+{
+  "rule_version": "2.0",
+  "case_id": "<from /input/case.json>",
+  "principle": "Follow the explicit work order, then the data dictionary, then documented conventions. Never infer population statistics or impute missing/invalid source values unless the work order explicitly authorizes it.",
+  "categories": [
+    "empty",
+    "declared_missing_code",
+    "not_detected",
+    "below_detection_limit",
+    "not_applicable",
+    "zero",
+    "present",
+    "invalid",
+    "unresolved"
+  ],
+  "required_provenance": [
+    "source_file",
+    "source_sheet",
+    "source_row",
+    "source_column",
+    "raw_value",
+    "cleaned_value",
+    "rule_id",
+    "action",
+    "reason"
+  ],
+  "fields": {
+    "<field_name>": {
+      "source_name": "<header in raw table>",
+      "type": "number | integer | string | date | id",
+      "unit": "<source unit, e.g. ug/mL>",
+      "target_unit": "<unit required by work order, e.g. mg/L>",
+      "quantity": "absolute | delta",
+      "decimal_style": "auto | dot | comma | thousands_comma | thousands_dot",
+      "missing_tokens": ["<field-specific tokens only>"],
+      "missing_token_map": {"<raw token>": "empty | declared_missing_code | not_detected | below_detection_limit | not_applicable | zero"},
+      "qc_min": "<lower bound after unit conversion>",
+      "qc_max": "<upper bound after unit conversion>",
+      "qc_inclusive": true,
+      "qc_action": "null | keep_flagged",
+      "rounding_digits": "<integer or null>",
+      "rounding_mode": "half_up | half_even | half_down | down | up | ceiling | floor",
+      "date_system": "1900 | 1904",
+      "date_format": "<explicit strptime format if non-ISO>",
+      "key_mode": "trim | trim+casefold | trim+collapse_ws | trim+nfc | trim+nfkc",
+      "evidence": "<quote from work order / dictionary>"
+    }
+  },
+  "duplicate": {
+    "key": ["<primary key fields>"],
+    "canonicalization": {"<field>": "trim | trim+casefold | trim+collapse_ws"},
+    "precedence": [{"field": "<timestamp or version>", "order": "desc | asc", "type": "datetime | number | string"}],
+    "tie_policy": "keep_both | flag",
+    "evidence": "<quote from work order>"
+  },
+  "joins": {
+    "keys": ["<dictionary-approved join keys>"],
+    "empty_key_matches": false,
+    "report_unmatched": true,
+    "report_many_to_many": true
+  },
+  "statistics": {
+    "methods": {
+      "sd": "sample (n-1) | population (n)",
+      "quantile": "linear | lower | higher | nearest | midpoint | inclusive | exclusive",
+      "mean_after_replicates": "equal_weight_per_sample"
+    },
+    "denominators": "state whether counts use raw rows, deduplicated rows, or valid non-missing rows",
+    "rounding_mode": "half_up | half_even | half_down",
+    "evidence": "<quote from work order>"
+  },
+  "outputs": {
+    "cleaned_table": "cleaned_table.csv",
+    "audit_table": "audit_rows.csv",
+    "rules": "rules_applied.json",
+    "quality_report": "quality_report.md",
+    "result": "result.json",
+    "manifest": "input_manifest.json",
+    "run_log": "run_log.json"
+  }
+}

@@ -1,0 +1,5 @@
+field,source_name,type,unit,target_unit,quantity,decimal_style,missing_tokens,missing_token_map,qc_min,qc_max,qc_inclusive,qc_action,rounding_digits,rounding_mode,date_system,date_format,key_mode,role,evidence
+sample_id,sample_id,string,,,,,," ",,,true,,,,"trim",id,"primary sample identifier; preserve leading zeros and text IDs such as NA"
+measurement,measurement,number,ug/mL,mg/L,absolute,auto,"-999;NA",,0,100,true,null,2,half_up,,,,,"per-metric unit and inclusive QC range from work order"
+temperature,temperature,number,F,C,absolute,auto,"-999",,,,true,null,,,1900,,,,"temperature quantity is absolute, not a temperature difference"
+collection_date,collection_date,date,,,,,"",,,,true,,,1900,"%Y-%m-%d",,,,"date column; do not coerce numeric IDs to dates"
