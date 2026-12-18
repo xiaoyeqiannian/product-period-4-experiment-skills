@@ -127,9 +127,14 @@ def main(argv=None):
         measured_at=args.measured_at, files_root=args.files_root,
         auto_ingest=not args.no_auto_ingest,
     )
+    state = result.get("status")
+    if isinstance(state, dict):
+        state = state.get("state")
+    elif isinstance(result.get("status_detail"), dict):
+        state = result["status_detail"].get("state") or state
     print("state=%s case_id=%s candidates=%d previews=%s" % (
-        result["status"]["state"], result["case_id"], len(result["candidates"]), previews))
-    return 0 if result["status"]["state"] != "blocked" or result["candidates"] else 1
+        state, result["case_id"], len(result["candidates"]), previews))
+    return 0 if state != "blocked" or result["candidates"] else 1
 
 
 if __name__ == "__main__":

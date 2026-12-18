@@ -1,0 +1,35 @@
+{
+  "case_id": "hidden-like-01",
+  "as_of": "2026-12-01",
+  "official_register_allowed": true,
+  "output_contract": {
+    "case_id": "string",
+    "status": "string",
+    "queries": "array",
+    "patent_records": "array",
+    "literature_records": "array",
+    "family": "object",
+    "sources": "array",
+    "coverage": "object",
+    "uncertainty": "array",
+    "change_log": "array"
+  },
+  "sources": [
+    {"id":"reg","kind":"provided_record","tier":"green","name":"Authorized register export","version":"2026.12","retrieved_on":"2026-12-01","terms":"Case use only"},
+    {"id":"paper","kind":"scientific_paper","tier":"green","name":"Open literature index","version":"2026.12","retrieved_on":"2026-12-01"},
+    {"id":"restricted","kind":"provided_record","tier":"red","name":"Paywalled aggregator","version":"2026.11","terms":"No export"}
+  ],
+  "patents": [
+    {"record_id":"P1","source_id":"reg","locator":{"json_pointer":"/patents/0"},"document_number":"US 2020/0123456 A1","title":"Sulfide solid electrolyte composition","application_number":"US 16/123,456","abstract_summary":"A sulfide solid electrolyte with high ionic conductivity.","classifications":["H01M10/0562"],"priorities":[{"number":"US 62/123,456","date":"2019-01-02","source_id":"reg","locator":{"json_pointer":"/patents/0/priorities/0"}}],"claims":[{"document_id":"US20200123456A1","number":1,"summary":"A composition comprising a sulfide solid electrolyte having ionic conductivity above 1 mS/cm.","basis":"provided_claim_section","source_id":"reg","locator":{"json_pointer":"/patents/0/claims/0"}}],"status_observations":[{"document_id":"US20200123456A1","value":"pending","source_id":"reg","locator":{"json_pointer":"/patents/0/status_observations/0"},"observed_on":"2026-12-01","effective_on":"2020-06-01","jurisdiction":"US","verified_current":true}]},
+    {"record_id":"P2","source_id":"reg","locator":{"json_pointer":"/patents/1"},"document_number":"US 2021/0654321 A1","title":"Sulfide solid electrolyte composition continuation","application_number":"US 17/654,321","abstract_summary":"Continuation with binder.","classifications":["H01M10/0562"],"priorities":[{"number":"US 62/123,456","date":"2019-01-02","source_id":"reg","locator":{"json_pointer":"/patents/1/priorities/0"}}],"claims":[{"document_id":"US20210654321A1","number":1,"summary":"A composition comprising sulfide electrolyte above 2 mS/cm and a binder.","basis":"visual_verified","source_id":"reg","locator":{"page":3,"lines":"12-18"}}],"related_applications":[{"application_number":"US 16/123,456","relation":"continuation_of","source_id":"reg","locator":{"json_pointer":"/patents/1/related/0"}}]},
+    {"record_id":"P3","source_id":"restricted","locator":{"json_pointer":"/patents/2"},"document_number":"US 10,998,760 B2","title":"Restricted electrolyte patent","abstract_summary":"Should not be exported.","classifications":["H01M10/0562"]},
+    {"record_id":"P4","source_id":"reg","locator":{"json_pointer":"/patents/3"},"document_number":"US 2019/0111222 A1","title":"Unrelated optical fiber","application_number":"US 15/111,222","abstract_summary":"An optical fiber coating.","classifications":["G02B6/02"]}
+  ],
+  "literature": [
+    {"record_id":"L1","source_id":"paper","locator":{"json_pointer":"/literature/0"},"doi":"10.1000/example.2026.01","title":"Sulfide solid electrolyte comparison study","year":2026,"version":"v2","abstract_summary":"Compares sulfide solid electrolyte stability."}
+  ],
+  "queries": [
+    {"id":"look-up","mode":"number","role":"publication","value":"US 2020/0123456 A1"},
+    {"id":"topic","mode":"topic","concepts":[{"id":"electrolyte","terms":["solid electrolyte","sulfide"]}],"classification_prefixes":["H01M10/"]}
+  ]
+}

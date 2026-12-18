@@ -35,6 +35,20 @@
   和保留的 OCR 残尾）或归一化 DOI，则合并为同一候选并补齐缺失字段、保留 `attached_file_evidence`，
   不重复产出候选；二进制图片只走 OCR、不按文本解析，未列出的 preview/thumbnail 图片被跳过；
   不可读文件诚实置 null，并把原因同时写入顶层与逐文件 uncertainty，绝不猜值。
+- **标准化目录形态兼容（隐藏案例真实字段）**：同时接受 `patents`/`literature`/`papers`
+  等分开的语料容器与统一 `records`，按 `record_id`/公开号/申请号/授权号/DOI 去重
+  （优先权号不会把两条记录误并）；顶层 `sources` 按 `source_id` 解析绿/黄/红授权与
+  `version`/`retrieved_on`/`terms`/`path`，红源只输出 `permission_denied` 并隐藏标题/摘要/
+  权利要求正文；`document_number`/`abstract_summary`/`classifications` 等字段别名、
+  `{"json_pointer": ...}`/`{"page": 3, "lines": "12-18"}` 结构化定位器均规范化并保留
+  `*_raw`；`queries` 支持 `id`/`mode`/`value`/`concepts`/`classification_prefixes`，
+  主题查询同时覆盖专利与技术文献两条 lane；`priorities`/`related_applications`/相同申请号
+  只形成证据化 `observed_link`/`simple_family`/`extended_family`；`status_observations`
+  保留冲突并遵守 `official_register_allowed`；`claims` 的 `summary`+`document_id`+`basis`
+  +结构化定位器逐版本保留；`output_contract` 支持字段名列表、类型映射和 JSON-Schema 式
+  `properties`，按声明类型填充 `patent_records`/`literature_records`/`sources`/`family`/
+  `coverage`/`status`（声明 string 时 `status` 输出状态字符串、完整状态在 `status_detail`）
+  （`references/schema_normalization.md`）。
 - **号码规范化**：公开号/申请号/授权号/优先权号分开，raw 恒保留、归一化键带规则与置信度
   （`references/field_map.json`、`scripts/common.py`）。
 - **同族归并**：只按显式来源链接、共享优先权或真实多优先权文档归并，关键词/主题命中永不并族

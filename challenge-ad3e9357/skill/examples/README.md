@@ -106,3 +106,15 @@ python3 scripts/ingest_files.py \
 对照可重放：`python3 scripts/selftest.py` 会真实跑管线、生成
 `examples/minimal_output.json`，并断言号码规范化、同族边界、授权降级、权利要求
 版本定位、OCR 边界、声明工具优先、自动读入、风险分级与引证关系等不变量。
+
+
+## Normalized catalog schema example
+
+`normalized_catalog_case.json` mirrors the normalized catalog shape used by
+real case material: separate `sources`/`patents`/`literature`/`queries`,
+`source_id` references, structured locators (`json_pointer`, page/line),
+`priorities`/`related_applications`, `status_observations` with
+`official_register_allowed`, and a typed `output_contract`. Running the single
+command on it emits typed `patent_records`/`literature_records`/`sources`/
+`family`/`coverage` fields, redacts the red source, and preserves claim
+version metadata (`references/schema_normalization.md`).

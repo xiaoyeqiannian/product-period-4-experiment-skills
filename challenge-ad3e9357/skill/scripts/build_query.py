@@ -59,6 +59,47 @@ _NPL_LANES = {"npl", "paper", "article", "technical_literature", "non_patent_lit
 # digits (with common separators), and no boolean operators.
 _BOOLEAN_RE = re.compile(r"\b(AND|OR|NOT|NEAR|WITH)\b", re.IGNORECASE)
 
+_MODE_KINDS = {
+    "number": "number", "patent_number": "number", "publication": "number",
+    "publication_number": "number", "application": "number",
+    "application_number": "number", "grant": "number", "grant_number": "number",
+    "priority": "number", "priority_number": "number", "identifier": "number",
+    "patent": "number", "id": "number", "lookup": "number", "look-up": "number",
+    "topic": "topic", "keyword": "topic", "subject": "topic", "search": "topic",
+    "assignee": "assignee", "applicant": "assignee", "owner": "assignee",
+    "citation": "citation", "citations": "citation", "cited_by": "citation",
+    "npl": "npl", "literature": "npl", "paper": "npl", "article": "npl",
+    "technical_literature": "npl", "non_patent_literature": "npl",
+}
+
+
+def _query_string(entry):
+    for key in ("string", "query", "query_string", "value", "text", "expression"):
+        text = _text(entry.get(key))
+        if text:
+            return text
+    return None
+
+
+def _query_mode(entry):
+    for key in ("mode", "type", "query_type", "search_mode", "intent"):
+        text = _text(entry.get(key))
+        if text:
+            low = text.lower().replace("-", "_").replace(" ", "_")
+            if low in _MODE_KINDS:
+                return _MODE_KINDS[low], text
+            if "number" in low or "lookup" in low or "look-up" in low:
+                return "number", text
+            if "topic" in low or "keyword" in low:
+                return "topic", text
+            if "assignee" in low or "applicant" in low:
+                return "assignee", text
+            if "citation" in low:
+                return "citation", text
+            if "npl" in low or "literature" in low or "paper" in low:
+                return "npl", text
+    return None, None
+
 
 def _text(value):
     if value is None:
@@ -104,7 +145,7 @@ def _number_tokens(entry):
                 digits = "".join(ch for ch in str(norm["raw"]) if ch.isdigit())
                 if digits:
                     tokens.append(digits)
-    string = _text(entry.get("string") or entry.get("query") or entry.get("query_string"))
+    string = _query_string(entry)
     if _looks_like_number_string(string):
         norm = normalize_identifier(string)
         if norm.get("normalized"):
@@ -151,8 +192,16 @@ def classify_query(entry):
     if template in _TEMPLATE_KINDS:
         return {"kind": _TEMPLATE_KINDS[template], "basis": ["declared-template:%s" % template],
                 "reason": "declared query template"}
+    mode_kind, mode_raw = _query_mode(entry)
+    if mode_kind:
+        # A declared mode is authoritative; still keep observable signal basis.
+        basis = ["declared-mode:%s" % mode_raw]
+        if _looks_like_number_string(_query_string(entry)):
+            basis.append("string_is_patent_number")
+        return {"kind": mode_kind, "basis": basis,
+                "reason": "query declares mode/type %s" % mode_raw}
 
-    string = _text(entry.get("string") or entry.get("query") or entry.get("query_string"))
+    string = _query_string(entry)
     basis = []
     if any(_text(entry.get(k)) for k in _NUMBER_FIELDS if k in entry):
         basis.append("number_fields_present")
@@ -191,25 +240,51 @@ def classify_query(entry):
 
 def _terms_of(entry):
     terms = []
-    for key in ("keywords", "query_terms", "terms", "term", "topic", "concept"):
-        terms.extend(_lower_tokens(entry.get(key)))
+    for key in ("keywords", "query_terms", "terms", "term", "topic", "concept",
+                "concepts", "concept_groups", "query_terms_or", "keywords_or"):
+        value = entry.get(key)
+        if key in ("concepts", "concept_groups") and isinstance(value, list):
+            for item in value:
+                if isinstance(item, dict):
+                    for sub in ("terms", "term", "keywords", "synonyms", "title", "name"):
+                        terms.extend(_lower_tokens(item.get(sub)))
+                else:
+                    terms.extend(_lower_tokens(item))
+        else:
+            terms.extend(_lower_tokens(value))
     title = _lower_tokens(entry.get("title"))
     abstract = _lower_tokens(entry.get("abstract"))
     terms.extend(title)
     terms.extend(abstract)
+    if not terms:
+        raw = _query_string(entry)
+        if raw:
+            cleaned = re.sub(r"\b(?:AND|OR|NOT|NEAR|WITH)\b", " ", raw, flags=re.I)
+            cleaned = re.sub(r"\b[A-Za-z]\d{2}[A-Za-z]\d+(?:/\d+)?\b", " ", cleaned)
+            parts = [p.strip(" ()[]\"'") for p in re.split(r"[,;]+|\s{2,}", cleaned) if p.strip(" ()[]\"'")]
+            if len(parts) == 1 and len(parts[0].split()) <= 6:
+                terms.append(parts[0].lower())
+            for part in parts:
+                low = part.lower()
+                if len(low) >= 3:
+                    terms.append(low)
+                for word in re.findall(r"[a-z0-9][a-z0-9-]{2,}", low):
+                    terms.append(word)
     return [t for t in dict.fromkeys(terms) if t]
 
 
 def _classification_of(entry):
     classes = []
-    for key in ("ipc", "cpc", "classification", "classifications"):
+    for key in ("ipc", "cpc", "classification", "classifications",
+                "classification_prefixes", "classification_filters",
+                "ipc_prefixes", "cpc_prefixes", "ipc_filters", "cpc_filters"):
         classes.extend(_lower_tokens(entry.get(key)))
     return [c for c in dict.fromkeys(classes) if c]
 
 
 def _assignee_of(entry):
     assignees = []
-    for key in _ASSIGNEE_FIELDS:
+    for key in _ASSIGNEE_FIELDS + ("assignee_filters", "applicant_filters"):
         assignees.extend(_lower_tokens(entry.get(key)))
     return [a for a in dict.fromkeys(assignees) if a]
 
@@ -228,7 +303,7 @@ def build_expression(entry, kind=None):
         tokens = _number_tokens(entry)
         if tokens:
             return " OR ".join(tokens)
-        string = _text(entry.get("string") or entry.get("query") or entry.get("query_string"))
+        string = _query_string(entry)
         return ("identifier=%s" % string) if string else None
 
     terms = _terms_of(entry)
@@ -256,7 +331,7 @@ def build_expression(entry, kind=None):
         return " AND ".join(parts)
 
     if kind == "citation":
-        string = _text(entry.get("string") or entry.get("query") or entry.get("query_string"))
+        string = _query_string(entry)
         citations = _lower_tokens(entry.get("citations") or entry.get("cited_by") or entry.get("citing"))
         seed = (string or None)
         if citations:
@@ -271,17 +346,24 @@ def build_expression(entry, kind=None):
         return "(non-patent literature) AND (%s)" % " OR ".join(terms)
 
     # unknown: fall back to the raw string verbatim, nothing synthesized
-    return _text(entry.get("string") or entry.get("query") or entry.get("query_string"))
+    return _query_string(entry)
 
 
 def target_lane_of(kind, entry):
     """Derive the retrieval lane a query targets, without inventing one."""
+    lane = entry.get("lane") or entry.get("document_lane") or entry.get("document_type")
+    lane_text = _text(lane)
+    if lane_text:
+        low = lane_text.lower().replace("-", "_").replace(" ", "_")
+        if low in ("patent", "patents"):
+            return "patent"
+        if low in _NPL_LANES:
+            return "technical_literature"
     if kind == "npl":
         return "technical_literature"
     if kind in ("number", "topic", "assignee", "citation"):
         return "patent"
-    lane = entry.get("lane") or entry.get("document_lane") or entry.get("document_type")
-    return _text(lane)
+    return lane_text
 
 
 def annotate_query_entries(query_trace):
@@ -295,6 +377,8 @@ def annotate_query_entries(query_trace):
             annotated.append(entry)
             continue
         enriched = dict(entry)
+        if enriched.get("query_id") in (None, "") and enriched.get("id") not in (None, ""):
+            enriched["query_id"] = enriched["id"]
         kind = classify_query(entry)["kind"]
         expression = build_expression(entry, kind=kind)
         target_lane = target_lane_of(kind, entry)
@@ -310,8 +394,10 @@ def annotate_query_entries(query_trace):
             "kind": kind,
             "expression": expression,
             "target_lane": target_lane,
-            "source": _text(entry.get("source") or entry.get("source_library") or entry.get("library")),
-            "date": _text(entry.get("date") or entry.get("query_date")),
+            "source": _text(entry.get("source") or entry.get("source_library")
+                            or entry.get("library") or entry.get("source_name")),
+            "source_version": _text(entry.get("source_version") or entry.get("version")),
+            "date": _text(entry.get("date") or entry.get("query_date") or entry.get("observed_on")),
             "basis": classify_query(entry)["basis"],
         })
     return annotated, plan

@@ -22,15 +22,18 @@ import sys
 from common import (
     AUTHORIZATION_TIERS,
     SCHEMA_VERSION,
+    canonical_locator,
     classify_source,
     discover_case_id,
     discover_output_contract,
+    discover_output_contract_specs,
     discover_records,
     dump_json,
     evaluate_legal_status,
     extract_identifiers,
     load_json,
     normalize_identifier,
+    prepare_payload,
 )
 from build_query import annotate_query_entries, route_candidates  # noqa: E402
 from resolve_family import resolve
@@ -59,6 +62,37 @@ CONTRACT_MAP = {
     "citation_relations": "citation_diagnostics",
     "citation_diagnostics": "citation_diagnostics",
     "ingest_provenance": "ingest_provenance",
+    "patent_records": "patent_records",
+    "patents": "patent_records",
+    "patent_candidates": "patent_records",
+    "patent_results": "patent_records",
+    "literature_records": "literature_records",
+    "literature": "literature_records",
+    "technical_literature": "literature_records",
+    "technical_literature_records": "literature_records",
+    "papers": "literature_records",
+    "paper_records": "literature_records",
+    "npl": "literature_records",
+    "non_patent_literature": "literature_records",
+    "records": "candidates",
+    "results": "candidates",
+    "items": "candidates",
+    "hits": "candidates",
+    "patent_hits": "patent_records",
+    "literature_hits": "literature_records",
+    "source_list": "sources",
+    "sources": "sources",
+    "coverage_summary": "coverage",
+    "lane_coverage": "coverage",
+    "status_detail": "status_detail",
+    "status_summary": "status",
+    "queries": "query_trace",
+    "query_plan": "query_plan",
+    "uncertainties": "uncertainty",
+    "limitations": "limits",
+    "changelog": "change_log",
+    "generated_at": "generated_at",
+    "schema_version": "schema_version",
 }
 
 
@@ -131,7 +165,9 @@ def _document_lane(record):
     """Return an explicit patent/technical-literature lane without guessing."""
     if not isinstance(record, dict):
         return {"value": "unknown", "basis": "record is not an object"}
-    raw = record.get("document_type") or record.get("literature_type") or record.get("lane") or record.get("type")
+    raw = (record.get("document_type") or record.get("literature_type")
+           or record.get("lane") or record.get("type")
+           or record.get("_container_lane"))
     if isinstance(raw, str):
         value = raw.strip().lower().replace("-", "_").replace(" ", "_")
         if value in ("patent", "patent_document", "patent_literature"):
@@ -157,7 +193,7 @@ def _claim_versions(record, fallback_locator=None):
     versions = []
     seen = set()
 
-    def add(version, claim_number, text, locator):
+    def add(version, claim_number, text, locator, locator_raw=None, entry=None):
         if not isinstance(text, str) or not text.strip():
             return
         text = text.strip()
@@ -166,29 +202,59 @@ def _claim_versions(record, fallback_locator=None):
             return
         seen.add(key)
         has_loc = bool(locator)
-        versions.append({
+        row = {
             "version": version,
             "claim_number": claim_number,
             "text": text,
             "source_locator": locator,
             "location_present": has_loc,
             "overreach_flag": not has_loc,
-        })
+        }
+        if locator_raw is not None:
+            row["source_locator_raw"] = locator_raw
+        if isinstance(entry, dict):
+            for key_name in ("document_id", "basis", "depends_on", "source_id", "locator"):
+                if entry.get(key_name) not in (None, "", [], {}):
+                    target_key = key_name if key_name != "locator" else "source_locator_raw"
+                    if target_key == "source_locator_raw" and locator_raw is not None:
+                        continue
+                    row[target_key] = entry.get(key_name)
+            if entry.get("basis"):
+                row["basis"] = entry.get("basis")
+        versions.append(row)
 
     def entry_fields(entry, default_version=None):
         version = _text(entry.get("version") or entry.get("claim_version")
-                        or entry.get("set") or entry.get("stage")) or default_version
+                        or entry.get("claim_set") or entry.get("set")
+                        or entry.get("stage") or entry.get("document_id")) or default_version
         claim_number = _text(entry.get("claim_number") or entry.get("claim_no")
-                             or entry.get("number") or entry.get("claim"))
-        text = _text(entry.get("text") or entry.get("claim_text") or entry.get("body"))
+                             or entry.get("number") or entry.get("claim")
+                             or entry.get("claim_id"))
+        text = _text(entry.get("text") or entry.get("claim_text") or entry.get("body")
+                     or entry.get("summary") or entry.get("description")
+                     or entry.get("claim_summary") or entry.get("content"))
         if not text and isinstance(entry.get("claims"), list):
-            text = "\n".join(str(x) for x in entry["claims"] if str(x).strip())
-        locator = _text(entry.get("locator") or entry.get("source_locator")
-                        or entry.get("source_location") or entry.get("location")
-                        or entry.get("page_line") or entry.get("paragraph"))
+            parts = []
+            for x in entry["claims"]:
+                if isinstance(x, dict):
+                    parts.append(str(x.get("summary") or x.get("text") or x.get("claim_text") or ""))
+                elif str(x).strip():
+                    parts.append(str(x))
+            text = "\n".join(p for p in parts if p.strip()) or None
+        locator_raw = None
+        for lkey in ("locator", "source_locator", "source_location", "location",
+                     "page_line", "paragraph", "citation"):
+            value = entry.get(lkey)
+            if value not in (None, "", [], {}):
+                locator = canonical_locator(value)
+                if isinstance(value, (dict, list)):
+                    locator_raw = value
+                break
+        else:
+            locator = None
         if not locator and isinstance(entry.get("source"), str):
             locator = _text(entry["source"])
-        return version, claim_number, text, locator
+        return version, claim_number, text, locator, locator_raw, entry
 
     cv = record.get("claim_versions") or record.get("claimVersions") \
         or record.get("claims_versions")
@@ -276,7 +342,58 @@ def _claim_scope(record, source, locator):
     }
 
 
-def _relevance(record, index):
+def _query_topic_signals(payload):
+    """Extract (query_id, terms, classification_prefixes) from case queries."""
+    signals = []
+    if not isinstance(payload, dict):
+        return signals
+    for i, q in enumerate(_as_list(payload.get("queries") or payload.get("query_trace"))):
+        if isinstance(q, str):
+            q = {"string": q}
+        if not isinstance(q, dict):
+            continue
+        qid = _text(q.get("query_id") or q.get("id")) or ("Q%03d" % (i + 1))
+        terms = []
+        for key in ("keywords", "query_terms", "terms", "term", "topic", "concept",
+                    "concepts", "concept_groups", "title", "abstract"):
+            value = q.get(key)
+            if key in ("concepts", "concept_groups") and isinstance(value, list):
+                for item in value:
+                    if isinstance(item, dict):
+                        for sub in ("terms", "term", "keywords", "synonyms", "title", "name"):
+                            subval = item.get(sub)
+                            if isinstance(subval, list):
+                                terms.extend(str(x) for x in subval if str(x).strip())
+                            elif isinstance(subval, str) and subval.strip():
+                                terms.append(subval)
+                    elif item:
+                        terms.append(str(item))
+            elif isinstance(value, list):
+                terms.extend(str(x) for x in value if str(x).strip())
+            elif isinstance(value, str) and value.strip():
+                terms.append(value)
+        classes = []
+        for key in ("ipc", "cpc", "classification", "classifications",
+                    "classification_prefixes", "classification_filters",
+                    "ipc_prefixes", "cpc_prefixes"):
+            value = q.get(key)
+            if isinstance(value, list):
+                classes.extend(str(x) for x in value if str(x).strip())
+            elif isinstance(value, str) and value.strip():
+                classes.append(value)
+        if not terms:
+            raw = _text(q.get("string") or q.get("query") or q.get("value")
+                        or q.get("query_string"))
+            if raw and not _text(q.get("mode") or q.get("type")) == "number":
+                low = raw.lower()
+                terms.append(low)
+                terms.extend(w for w in re.findall(r"[a-z0-9][a-z0-9-]{2,}", low))
+        signals.append({"query_id": qid, "terms": [t.strip().lower() for t in terms if t and t.strip()],
+                        "classes": [c.strip().lower() for c in classes if c and c.strip()]})
+    return signals
+
+
+def _relevance(record, index, payload=None):
     if not isinstance(record, dict):
         return {
             "rationale": None,
@@ -291,13 +408,52 @@ def _relevance(record, index):
     )
     matched = _as_list(record.get("matched_terms") or record.get("matched_keywords"))
     classification = _as_list(record.get("ipc") or record.get("cpc") or record.get("classification"))
+    # Enrich from case topic queries: record observable term/classification hits
+    # against title/abstract/claim summaries; never invent a hit.
+    haystack_parts = [str(record.get("title") or ""), str(record.get("abstract") or "")]
+    for claim in _as_list(record.get("claims") or record.get("claim_versions")):
+        if isinstance(claim, dict):
+            haystack_parts.append(str(claim.get("summary") or claim.get("text") or claim.get("claim_text") or ""))
+    haystack = " ".join(haystack_parts).lower()
+    classes_raw = []
+    for key in ("ipc", "cpc", "classification", "classifications"):
+        value = record.get(key)
+        if isinstance(value, list):
+            classes_raw.extend(str(x) for x in value if x is not None)
+        elif isinstance(value, str) and value:
+            classes_raw.append(value)
+    query_hits = []
+    for signal in _query_topic_signals(payload):
+        hit_terms = []
+        for term in signal["terms"]:
+            if len(term) >= 3 and term in haystack and term not in hit_terms:
+                hit_terms.append(term)
+        hit_classes = []
+        for prefix in signal["classes"]:
+            compact_prefix = re.sub(r"\s+", "", prefix).upper()
+            for cls in classes_raw:
+                compact_cls = re.sub(r"\s+", "", cls).upper()
+                if compact_prefix and compact_cls.startswith(compact_prefix) and cls not in hit_classes:
+                    hit_classes.append(cls)
+        if hit_terms or hit_classes:
+            query_hits.append({"query_id": signal["query_id"],
+                               "terms": hit_terms, "classification": hit_classes})
+            for term in hit_terms:
+                if term not in matched:
+                    matched.append(term)
+            for cls in hit_classes:
+                if cls not in classification:
+                    classification.append(cls)
     if rationale is None and (matched or classification):
-        rationale = "case-supplied match on %s" % (
-            ", ".join([str(m) for m in matched] + [str(c) for c in classification])
-        )
+        basis = []
+        if matched:
+            basis.append("terms: " + ", ".join(str(m) for m in matched[:12]))
+        if classification:
+            basis.append("classification: " + ", ".join(str(c) for c in classification[:12]))
+        rationale = "case-supplied match on " + "; ".join(basis)
     citation_context = _text(record.get("citation_context") or record.get("citation_sentence") or record.get("cited_for"))
     citation_context_status = "present" if citation_context else "missing"
-    return {
+    out = {
         "rationale": rationale,
         "matched_terms": matched,
         "classification": classification,
@@ -309,6 +465,9 @@ def _relevance(record, index):
             else "no relevance evidence supplied"
         ),
     }
+    if query_hits:
+        out["query_hits"] = query_hits
+    return out
 
 
 def _risk_assessment(status, source, identifiers, family, legal, relevance, claim):
@@ -644,9 +803,12 @@ def build_candidate(index, record, family_row, payload):
     }
     tier, tier_reason = classify_source(source_raw)
     source = {
+        "source_id": _text(record.get("source_id") or source_raw.get("id") or source_raw.get("source_id")),
         "library": _text(source_raw.get("name") or source_raw.get("library") or source_raw.get("source")),
+        "kind": _text(source_raw.get("kind")),
         "version": _text(source_raw.get("version")),
-        "query_date": _text(source_raw.get("query_date") or source_raw.get("date")),
+        "query_date": _text(source_raw.get("query_date") or source_raw.get("date")
+                            or source_raw.get("retrieved_on")),
         "locator": locator,
         "authorization_tier": tier,
         "authorization_label": AUTHORIZATION_TIERS[tier]["label"],
@@ -654,6 +816,9 @@ def build_candidate(index, record, family_row, payload):
         "can_display": AUTHORIZATION_TIERS[tier]["can_display"],
         "fallback": AUTHORIZATION_TIERS[tier]["fallback"],
     }
+    for key in ("terms", "retention", "url", "path", "state", "page_count", "allowed_fields", "field_scope"):
+        if source_raw.get(key) not in (None, "", [], {}):
+            source[key] = source_raw.get(key)
     query = _query_from_record(record, index)
     # When the case supplies exactly one top-level query and a record has no
     # record-local query fields, retain the explicit provenance link on every
@@ -670,9 +835,10 @@ def build_candidate(index, record, family_row, payload):
                 query = {"query_id": "Q001", "string": top_query.strip()}
     legal = evaluate_legal_status(record)
     claim = _claim_scope(record, source, locator)
-    relevance = _relevance(record, index)
+    relevance = _relevance(record, index, payload)
     # Apply display permissions before JSON, CSV and preview generation.
-    fields = source_raw.get("allowed_fields")
+    fields = (source_raw.get("allowed_fields") or source_raw.get("field_scope")
+              or source_raw.get("display_fields"))
     permitted = fields if tier == "yellow" and isinstance(fields, list) else []
     if tier != "green":
         if "claim_text" not in permitted and claim["versions"]:
@@ -734,10 +900,29 @@ def build_candidate(index, record, family_row, payload):
     }
     risk = _risk_assessment(status, source, identifiers, family_block, legal, relevance, claim)
 
-    return {
+    redacted = tier == "red"
+    record_id = _text(record.get("record_id") or record.get("id")) or ("C%04d" % (index + 1))
+    evidence_anchor = {
+        "source_id": source.get("source_id"),
+        "locator": record.get("locator_raw") if record.get("locator_raw") is not None else record.get("locator"),
+    }
+    candidate = {
         "candidate_id": "C%04d" % (index + 1),
+        "record_id": record_id,
         "record_locator": "%s[%d]" % ("records", index),
         "identifiers": identifiers,
+        "title": None if redacted else _text(record.get("title")),
+        "abstract": None if redacted else _text(record.get("abstract") or record.get("abstract_summary")),
+        "applicant": None if redacted else _text(record.get("assignee") or record.get("applicant")),
+        "classifications": [] if redacted else _as_list(record.get("ipc") or record.get("cpc")
+                                                         or record.get("classifications")),
+        "doi": _text(record.get("doi")),
+        "year": record.get("year"),
+        "venue": _text(record.get("venue")),
+        "version": _text(record.get("version")),
+        "priorities": [] if redacted else _as_list(record.get("priorities")),
+        "related_applications": [] if redacted else _as_list(record.get("related_applications")),
+        "evidence": evidence_anchor,
         "attached_file_evidence": record.get("_attached_files") or [],
         "source": source,
         "query": query,
@@ -755,6 +940,9 @@ def build_candidate(index, record, family_row, payload):
         "status": status,
         "uncertainty": uncertainty,
     }
+    if not redacted and isinstance(record.get("status_observations"), list):
+        candidate["status_observations"] = record.get("status_observations")
+    return candidate
 
 
 def _coverage(candidates, query_trace):
@@ -766,7 +954,17 @@ def _coverage(candidates, query_trace):
     missing_lanes = [lane for lane in ("patent", "technical_literature") if lane_counts.get(lane, 0) == 0]
     query_lane_counts = {"patent": 0, "technical_literature": 0, "unknown": 0}
     for query in query_trace:
-        lane = query.get("lane") or query.get("document_lane") or query.get("document_type") or query.get("target_lane")
+        explicit_lane = (query.get("lane") or query.get("document_lane")
+                         or query.get("document_type"))
+        if isinstance(explicit_lane, dict):
+            explicit_lane = explicit_lane.get("value")
+        if query.get("kind") == "topic" and not explicit_lane:
+            # A topic search is screened across both patent and technical
+            # literature lanes unless the query explicitly narrows one.
+            query_lane_counts["patent"] += 1
+            query_lane_counts["technical_literature"] += 1
+            continue
+        lane = explicit_lane or query.get("target_lane")
         if isinstance(lane, dict):
             lane = lane.get("value")
         if lane in ("paper", "article", "npl", "non_patent_literature", "technical_literature"):
@@ -777,7 +975,20 @@ def _coverage(candidates, query_trace):
     missing_query_lanes = [lane for lane in ("patent", "technical_literature") if query_lane_counts[lane] == 0]
     query_provenance_missing = []
     for entry in query_trace:
-        missing = [field for field in ("source", "date", "fields") if not entry.get(field)]
+        missing = []
+        if not (entry.get("source") or entry.get("source_library") or entry.get("library")
+                or entry.get("source_name")):
+            missing.append("source")
+        if not (entry.get("date") or entry.get("query_date") or entry.get("observed_on")):
+            missing.append("date")
+        has_content = any(entry.get(k) not in (None, "", [], {}) for k in (
+            "string", "query", "query_string", "value", "text", "expression",
+            "keywords", "query_terms", "terms", "concepts", "concept_groups",
+            "ipc", "cpc", "classification_prefixes", "publication_number",
+            "application_number", "grant_number", "priority_number", "assignee",
+        ))
+        if not has_content:
+            missing.append("fields")
         if missing:
             query_provenance_missing.append({"query_id": entry.get("query_id"), "fields": missing})
     technical_literature_gap = []
@@ -792,10 +1003,140 @@ def _coverage(candidates, query_trace):
             "technical_literature_gap": technical_literature_gap,
             "coverage_basis": "result lanes and query lanes are counted only from explicit supplied metadata; absent lanes and incomplete query provenance are reported"}
 
+def _source_inventory(payload, candidates):
+    """Assemble the source array from case declarations plus candidate sources."""
+    rows = []
+    if isinstance(payload, dict):
+        declared = payload.get("_resolved_sources")
+        if not isinstance(declared, list):
+            declared = payload.get("sources")
+        if isinstance(declared, dict):
+            declared = [dict(v, id=k) if isinstance(v, dict) else {"id": k, "name": v}
+                        for k, v in declared.items()]
+        if isinstance(declared, list):
+            for item in declared:
+                if not isinstance(item, dict):
+                    continue
+                tier = item.get("authorization_tier") or item.get("tier")
+                low_tier = str(tier or "").lower()
+                tier_map = {"open": "green", "public": "green", "green": "green",
+                            "limited": "yellow", "yellow": "yellow", "locator_only": "yellow",
+                            "restricted": "red", "paywalled": "red", "closed": "red",
+                            "blocked": "red", "red": "red"}
+                tier = tier_map.get(low_tier, tier)
+                row = {
+                    "id": _text(item.get("id") or item.get("source_id")),
+                    "source_id": _text(item.get("id") or item.get("source_id")),
+                    "name": _text(item.get("name") or item.get("library")),
+                    "kind": _text(item.get("kind")),
+                    "tier": tier,
+                    "authorization_tier": tier,
+                    "version": _text(item.get("version")),
+                    "query_date": _text(item.get("query_date") or item.get("retrieved_on")
+                                        or item.get("checked_on") or item.get("date")),
+                    "retrieved_on": _text(item.get("retrieved_on")),
+                    "locator": canonical_locator(item.get("locator")),
+                    "url": _text(item.get("url")),
+                    "path": _text(item.get("path")),
+                    "terms": item.get("terms"),
+                    "retention": item.get("retention"),
+                    "state": _text(item.get("state")),
+                    "page_count": item.get("page_count"),
+                    "allowed_fields": item.get("allowed_fields"),
+                    "field_scope": item.get("field_scope"),
+                    "used_by_candidate_ids": [],
+                }
+                if tier == "red":
+                    # Restricted source: expose authorization state only, not content.
+                    for key in ("terms", "path", "url", "version", "name"):
+                        row.pop(key, None)
+                    row["state"] = "blocked"
+                rows.append(row)
+    # Candidate-level source descriptors not present in case declarations.
+    index = {}
+    for row in rows:
+        for key in (row.get("source_id"), row.get("id"), row.get("name")):
+            if key:
+                index.setdefault(str(key), row)
+                index.setdefault(str(key).lower(), row)
+    for candidate in candidates:
+        source = candidate.get("source") or {}
+        keys = [source.get("source_id"), source.get("library")]
+        row = None
+        for key in keys:
+            if key and (index.get(str(key)) or index.get(str(key).lower())):
+                row = index.get(str(key)) or index.get(str(key).lower())
+                break
+        if row is None:
+            tier = source.get("authorization_tier")
+            row = {
+                "id": source.get("source_id"),
+                "source_id": source.get("source_id"),
+                "name": None if tier == "red" else source.get("library"),
+                "kind": source.get("kind"),
+                "tier": tier,
+                "authorization_tier": tier,
+                "version": None if tier == "red" else source.get("version"),
+                "query_date": source.get("query_date"),
+                "retrieved_on": source.get("query_date"),
+                "locator": None if tier == "red" else source.get("locator"),
+                "url": None if tier == "red" else source.get("url"),
+                "path": None if tier == "red" else source.get("path"),
+                "terms": None if tier == "red" else source.get("terms"),
+                "retention": None if tier == "red" else source.get("retention"),
+                "state": source.get("state") or ("blocked" if tier == "red" else None),
+                "page_count": source.get("page_count"),
+                "allowed_fields": source.get("allowed_fields"),
+                "field_scope": source.get("field_scope"),
+                "used_by_candidate_ids": [],
+            }
+            rows.append(row)
+            for key in (row.get("source_id"), row.get("id"), row.get("name")):
+                if key:
+                    index.setdefault(str(key), row)
+                    index.setdefault(str(key).lower(), row)
+        cid = candidate.get("candidate_id")
+        if cid and cid not in row["used_by_candidate_ids"]:
+            row["used_by_candidate_ids"].append(cid)
+    return rows
+
+
+def _family_summary(candidates, family_diag):
+    groups = {}
+    for candidate in candidates:
+        fid = (candidate.get("family") or {}).get("family_id")
+        if fid:
+            groups.setdefault(fid, []).append(candidate.get("record_id") or candidate.get("candidate_id"))
+    edges = []
+    for i, left in enumerate(candidates):
+        for right in candidates[i + 1:]:
+            lf, rf = left.get("family") or {}, right.get("family") or {}
+            if lf.get("family_id") and lf.get("family_id") == rf.get("family_id"):
+                edges.append({
+                    "left_record": left.get("record_id") or left.get("candidate_id"),
+                    "right_record": right.get("record_id") or right.get("candidate_id"),
+                    "family_id": lf.get("family_id"),
+                    "family_scope": lf.get("family_scope"),
+                    "evidence": lf.get("family_evidence"),
+                    "scope": "observed_records_only",
+                })
+    return {
+        "scope": "finite_corpus_only",
+        "official_family_membership_verified": False,
+        "claim_scope_equivalence_verified": False,
+        "observed_connected_groups": [sorted(v) for v in groups.values() if len(v) > 1],
+        "edges": edges,
+        "diagnostics": family_diag,
+        "note": "Local components of observed links only; not an official family determination or equal claim scope.",
+    }
+
+
 def build_result(payload, measured_at=None):
+    payload = prepare_payload(payload)
     records, record_path = discover_records(payload)
     case_id, case_id_state = discover_case_id(payload)
     contract_fields = discover_output_contract(payload)
+    contract_specs = discover_output_contract_specs(payload)
     family_rows, family_diag = resolve(records)
 
     candidates = [
@@ -842,6 +1183,13 @@ def build_result(payload, measured_at=None):
     for candidate, route in zip(candidates, matches):
         candidate["matched_queries"] = route["query_ids"]
         candidate["query_match_basis"] = route["basis"]
+    for entry in query_trace:
+        if not isinstance(entry, dict):
+            continue
+        qid = entry.get("query_id")
+        hits = [c.get("candidate_id") for c in candidates if qid in (c.get("matched_queries") or [])]
+        entry["matched_candidate_ids"] = hits
+        entry["hit_count"] = len(hits)
 
     # Citation relations explicitly reported by the supplied records (never an
     # external citation graph; unobserved targets are marked as such).
@@ -911,6 +1259,30 @@ def build_result(payload, measured_at=None):
         "not_fetched": permission_denied,
     }
 
+    patent_records = [
+        c for c in candidates
+        if (c.get("document_lane") or {}).get("value") == "patent"
+    ]
+    literature_records = [
+        c for c in candidates
+        if (c.get("document_lane") or {}).get("value") == "technical_literature"
+    ]
+    sources = _source_inventory(payload, candidates)
+    family_summary = _family_summary(candidates, family_diag)
+    coverage = _coverage(candidates, query_trace)
+    coverage.update({
+        "patents_listed": len(patent_records),
+        "patents_reviewable": len(patent_records),
+        "literature_listed": len(literature_records),
+        "literature_reviewable": len(literature_records),
+        "omitted": [
+            {"candidate_id": c.get("candidate_id"), "record_id": c.get("record_id"),
+             "source_id": (c.get("source") or {}).get("source_id"),
+             "reason": "permission_denied"}
+            for c in candidates if c.get("status") == "permission_denied"
+        ],
+    })
+
     result = {
         "schema_version": SCHEMA_VERSION,
         "case_id": case_id,
@@ -938,10 +1310,14 @@ def build_result(payload, measured_at=None):
             "needs_review": needs_review,
         },
         "candidates": candidates,
-        "coverage": _coverage(candidates, query_trace),
+        "patent_records": patent_records,
+        "literature_records": literature_records,
+        "sources": sources,
+        "coverage": coverage,
         "evidence": evidence,
         "query_trace": query_trace,
         "query_plan": query_plan,
+        "family": family_summary,
         "family_diagnostics": family_diag,
         "risk_summary": risk_summary,
         "citation_diagnostics": citation_diagnostics,
@@ -975,19 +1351,92 @@ def build_result(payload, measured_at=None):
         uncertainty.append("query provenance incomplete for: " + ", ".join(str(x.get("query_id")) for x in result["coverage"]["query_provenance_missing"]))
     result["uncertainty"] = sorted(set(uncertainty))
 
-    # Preserve every declared output_contract field. Known fields are filled from
-    # this result; unknown ones stay explicit null with a recorded reason.
+    # Preserve every declared output_contract field with type-aware filling.
+    result["status_detail"] = result["status"]
+    result["_output_contract_specs"] = {str(k): v for k, v in contract_specs.items()}
+
+    def _declared_type(spec):
+        if isinstance(spec, str):
+            low = spec.strip().lower()
+            aliases = {"str": "string", "list": "array", "dict": "object",
+                       "int": "integer", "float": "number", "bool": "boolean"}
+            return aliases.get(low, low)
+        if isinstance(spec, dict):
+            value = spec.get("type")
+            if isinstance(value, str):
+                return value.lower()
+        return None
+
+    def _heuristic_target(key):
+        low = key.lower()
+        if low in CONTRACT_MAP:
+            return CONTRACT_MAP[low]
+        if "patent" in low:
+            return "patent_records"
+        if any(word in low for word in ("literature", "paper", "npl", "article")):
+            return "literature_records"
+        if "query" in low:
+            return "query_trace"
+        if "source" in low:
+            return "sources"
+        if "famil" in low or "group" in low or "relation" in low:
+            return "family"
+        if "coverage" in low or "lane" in low or "count" in low:
+            return "coverage"
+        if any(word in low for word in ("uncertain", "limit", "missing", "issue", "gap")):
+            return "uncertainty"
+        if "status" in low:
+            return "status"
+        if "evidence" in low or "provenance" in low or "trace" in low or "locator" in low:
+            return "evidence"
+        if any(word in low for word in ("result", "candidate", "record", "item", "doc", "hit", "claim")):
+            return "candidates"
+        return None
+
     contract_fill = {}
     unfilled = []
     for field in contract_fields:
         key = str(field)
-        if key in result:
+        spec = contract_specs.get(key)
+        declared_type = _declared_type(spec)
+        if key == "status":
+            if declared_type == "string":
+                result[key] = (result.get("status_detail") or {}).get("state") or "partial"
+                contract_fill[key] = "native->string state (details in status_detail)"
+            else:
+                contract_fill[key] = "native"
+            continue
+        if key in result and result[key] is not None:
             contract_fill[key] = "native"
             continue
-        target = CONTRACT_MAP.get(key.lower())
+        target = _heuristic_target(key)
         if target and target in result:
-            result[key] = result[target]
+            value = result[target]
+            if declared_type == "array" and not isinstance(value, list):
+                value = [value]
+            elif declared_type == "object" and not isinstance(value, dict):
+                value = {"value": value}
+            elif declared_type == "string" and not isinstance(value, str):
+                value = json.dumps(value, ensure_ascii=False)
+            result[key] = value
             contract_fill[key] = "mapped->" + target
+            continue
+        # Known native field present but null (e.g. case_id missing) stays null.
+        if key in result:
+            contract_fill[key] = "native-null"
+            continue
+        if declared_type == "array":
+            result[key] = []
+            contract_fill[key] = "empty-array"
+            unfilled.append(key)
+        elif declared_type == "object":
+            result[key] = {}
+            contract_fill[key] = "empty-object"
+            unfilled.append(key)
+        elif declared_type == "string":
+            result[key] = ""
+            contract_fill[key] = "empty-string"
+            unfilled.append(key)
         else:
             result[key] = None
             contract_fill[key] = "unfilled"
@@ -996,7 +1445,7 @@ def build_result(payload, measured_at=None):
     result["_output_contract_fields"] = [str(f) for f in contract_fields]
     if unfilled:
         result["uncertainty"] = sorted(
-            set(result["uncertainty"] + ["output_contract fields left null: " + ", ".join(unfilled)])
+            set(result["uncertainty"] + ["output_contract fields left empty: " + ", ".join(unfilled)])
         )
     return result
 

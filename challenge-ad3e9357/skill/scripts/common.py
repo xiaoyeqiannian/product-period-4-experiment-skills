@@ -40,6 +40,10 @@ IDENTIFIER_ALIASES = {
     "grantnumber": "grant_number",
     "priority_no": "priority_number",
     "prioritynumber": "priority_number",
+    "document_number": "publication_number",
+    "doc_number": "publication_number",
+    "documentnumber": "publication_number",
+    "application_locator": "application_number",
 }
 
 _CC_RE = re.compile(r"^\s*([A-Za-z]{2})")
@@ -207,29 +211,474 @@ _RECORD_KEYS = (
 )
 
 
-def discover_records(payload):
-    """Best-effort locate the candidate list inside an unknown case schema.
+_RECORD_CONTAINER_LANES = {
+    "patents": "patent",
+    "patent_records": "patent",
+    "patent_corpus": "patent",
+    "patent_documents": "patent",
+    "literature": "technical_literature",
+    "literature_records": "technical_literature",
+    "papers": "technical_literature",
+    "paper_records": "technical_literature",
+    "technical_literature": "technical_literature",
+    "technical_literature_records": "technical_literature",
+    "npl": "technical_literature",
+    "non_patent_literature": "technical_literature",
+    "articles": "technical_literature",
+    "candidates": None,
+    "records": None,
+    "documents": None,
+    "results": None,
+    "items": None,
+    "corpus": None,
+    "search_results": None,
+    "hits": None,
+    "entries": None,
+    "docs": None,
+}
 
-    Returns ``(records, path)`` where ``path`` names where they were found, or
-    ``([], None)`` when the payload has no list of records. Never synthesises
-    records from labels or prose.
+
+def _record_identity_keys(record):
+    if not isinstance(record, dict):
+        return []
+    keys = []
+    rid = _clean(record.get("record_id") or record.get("id") or record.get("document_id"))
+    if rid:
+        keys.append("record:" + rid.lower())
+    for name, norm in extract_identifiers(record).items():
+        if name in ("_alias_sources", "priority_number") or not isinstance(norm, dict):
+            continue
+        if norm.get("normalized"):
+            keys.append("%s:%s" % (name, norm["normalized"]))
+    doi = _clean(record.get("doi"))
+    if doi:
+        keys.append("doi:" + doi.lower())
+    return keys
+
+
+def _collect_record_lists(payload):
+    """Return ``[(container_path, lane_hint, [record, ...]), ...]``.
+
+    Handles unified ``records`` corpora, separate ``patents``/``literature``
+    containers, aliases such as ``patent_records``/``papers``/``npl``, nested
+    ``data``/``catalog`` wrappers, and one level of ``<key>_list`` containers.
     """
+    found = []
+
+    def walk(node, path, depth):
+        if depth > 5 or not isinstance(node, dict):
+            return
+        for key, value in node.items():
+            low = str(key).lower()
+            lane = _RECORD_CONTAINER_LANES.get(low)
+            is_container = low in _RECORD_CONTAINER_LANES or low.endswith("_list") and (
+                "patent" in low or "literature" in low or "paper" in low or "record" in low
+            )
+            if is_container and isinstance(value, list) and all(isinstance(x, dict) for x in value):
+                if lane is None:
+                    if "patent" in low:
+                        lane = "patent"
+                    elif any(w in low for w in ("literature", "paper", "npl", "article")):
+                        lane = "technical_literature"
+                found.append(("%s.%s" % (path, key) if path else key, lane, value))
+                continue
+            if isinstance(value, dict) and low in ("data", "catalog", "case", "input", "payload", "materials", "dataset", "job"):
+                walk(value, "%s.%s" % (path, key) if path else key, depth + 1)
+            elif isinstance(value, dict) and depth < 3:
+                # Bounded look inside wrapper objects that hold one record list.
+                inner = []
+                for subkey, subval in value.items():
+                    sublow = str(subkey).lower()
+                    if sublow in _RECORD_CONTAINER_LANES and isinstance(subval, list) and all(isinstance(x, dict) for x in subval):
+                        inner.append((subkey, subval))
+                if inner:
+                    walk(value, "%s.%s" % (path, key) if path else key, depth + 1)
+
     if isinstance(payload, list):
-        return [x for x in payload if isinstance(x, dict)], "$"
+        return [("$", None, [x for x in payload if isinstance(x, dict)])]
     if not isinstance(payload, dict):
+        return []
+    walk(payload, "", 0)
+    if found:
+        return found
+    # Last-resort: find any list of record-like dicts anywhere bounded.
+    def find_recordish(node, path, depth):
+        if depth > 4:
+            return
+        if isinstance(node, list) and node and all(isinstance(x, dict) for x in node):
+            recordish = ("publication_number", "document_number", "application_number",
+                         "grant_number", "priority_number", "doi", "title",
+                         "source_id", "record_id", "claims", "status_observations")
+            if any(any(k in x for k in recordish) for x in node):
+                found.append((path or "$", None, node))
+                return
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if k in ("queries", "sources", "output_contract", "outputContract", "_scoring", "_file_ingest"):
+                    continue
+                if isinstance(v, (dict, list)):
+                    find_recordish(v, "%s.%s" % (path, k) if path else k, depth + 1)
+    find_recordish(payload, "", 0)
+    return found
+
+
+def _source_map(payload):
+    """Map source ids/names to source descriptors declared by the case."""
+    sources = payload.get("sources") if isinstance(payload, dict) else None
+    mapping = {}
+    rows = []
+    if isinstance(sources, dict):
+        for key, value in sources.items():
+            if isinstance(value, dict):
+                row = dict(value)
+                row.setdefault("id", key)
+                rows.append(row)
+            elif isinstance(value, str):
+                rows.append({"id": key, "name": value})
+    elif isinstance(sources, list):
+        for value in sources:
+            if isinstance(value, dict):
+                rows.append(value)
+            elif isinstance(value, str):
+                rows.append({"name": value})
+    for row in rows:
+        for key in (row.get("id"), row.get("source_id"), row.get("name"), row.get("library")):
+            text = _clean(key)
+            if text:
+                mapping.setdefault(text, row)
+                mapping.setdefault(text.lower(), row)
+    return mapping, rows
+
+
+def canonical_locator(value):
+    """Render a locator object/string into a stable, auditable string.
+
+    Structured locators (``{"json_pointer": "/patents/0"}``,
+    ``{"page": 2, "lines": "12-18"}``) are kept verbatim under
+    ``locator_raw`` by callers; this helper gives a deterministic string form.
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value.strip() or None
+    if isinstance(value, dict):
+        if not value:
+            return None
+        ordered_keys = ("path", "file", "url", "page", "lines", "line", "paragraph",
+                        "column", "section", "json_pointer", "pointer", "anchor")
+        parts = []
+        seen = set()
+        for key in ordered_keys:
+            if key in value and value[key] not in (None, "", [], {}):
+                parts.append("%s=%s" % (key, value[key]))
+                seen.add(key)
+        for key in sorted(value):
+            if key not in seen and value[key] not in (None, "", [], {}):
+                parts.append("%s=%s" % (key, value[key]))
+        return "; ".join(parts) or json.dumps(value, sort_keys=True, ensure_ascii=False)
+    if isinstance(value, list):
+        return "; ".join(str(canonical_locator(x)) for x in value if canonical_locator(x)) or None
+    return _clean(value)
+
+
+def _normalize_source(row, payload):
+    if not isinstance(row, dict):
+        return row
+    out = dict(row)
+    aliases = {
+        "library": "name",
+        "source_name": "name",
+        "authorization_tier": "tier",
+        "access": "tier",
+        "access_level": "tier",
+        "license": "tier",
+        "retrieved_on": "query_date",
+        "retrieved_at": "query_date",
+        "date": "query_date",
+        "allowed_fields": "allowed_fields",
+    }
+    for src, dst in aliases.items():
+        if src in out and dst not in out and out.get(src) not in (None, "", [], {}):
+            out[dst] = out[src]
+    tier = out.get("tier")
+    if isinstance(tier, str):
+        low = tier.strip().lower()
+        tier_map = {
+            "open": "green", "public": "green", "authorized-open": "green",
+            "authorized_open": "green", "green": "green", "open_access": "green",
+            "limited": "yellow", "authorized-limited": "yellow", "authorized_limited": "yellow",
+            "yellow": "yellow", "locator_only": "yellow", "restricted": "red",
+            "paywalled": "red", "closed": "red", "red": "red", "blocked": "red",
+        }
+        if low in tier_map:
+            out["tier"] = tier_map[low]
+    if out.get("tier") not in ("green", "yellow", "red"):
+        if out.get("open_access") is True:
+            out["tier"] = "green"
+        elif out.get("requires_login") is True or out.get("paywalled") is True or out.get("state") == "blocked":
+            out["tier"] = "red"
+    if out.get("query_date") is None:
+        out["query_date"] = _clean(payload.get("as_of") if isinstance(payload, dict) else None)
+    return out
+
+
+def _normalize_record(record, payload, lane_hint, sources_map, rows, seen_keys):
+    if not isinstance(record, dict):
+        return None
+    out = dict(record)
+    # Resolve source_id -> declared source descriptor, then overlay record-local
+    # source fields (record-local values win only when they are non-empty).
+    source_ref = out.get("source_id") or out.get("sourceId")
+    if isinstance(source_ref, str) and source_ref in sources_map:
+        base = dict(sources_map[source_ref])
+        for key, value in base.items():
+            if key not in out or out.get(key) in (None, "", [], {}):
+                out[key] = value
+    if isinstance(out.get("source"), str):
+        resolved = sources_map.get(out["source"]) or sources_map.get(out["source"].lower())
+        if resolved:
+            merged = dict(resolved)
+            out["source"] = merged
+    elif isinstance(out.get("source"), dict):
+        merged = {}
+        ref = out["source"].get("id") or out["source"].get("source_id") or out["source"].get("name")
+        if ref and (sources_map.get(ref) or sources_map.get(str(ref).lower())):
+            merged.update(sources_map.get(ref) or sources_map.get(str(ref).lower()))
+        merged.update(out["source"])
+        out["source"] = merged
+    else:
+        out["source"] = {}
+    if isinstance(out.get("source"), dict):
+        src = dict(out["source"])
+        # Pull top-level/declared source fields into the record source descriptor.
+        for key in ("name", "source_id", "source_library", "source_name", "library", "version",
+                    "query_date", "date", "authorization_tier", "tier", "open_access",
+                    "requires_login", "paywalled", "allowed_fields", "field_scope",
+                    "display_fields", "terms", "retention", "url", "path", "kind",
+                    "state", "retrieved_on", "page_count"):
+            if src.get(key) in (None, "", [], {}) and out.get(key) not in (None, "", [], {}):
+                src[key] = out[key]
+        if src.get("query_date") in (None, ""):
+            src["query_date"] = _clean(payload.get("as_of")) if isinstance(payload, dict) else None
+        if src.get("name") in (None, "") and source_ref:
+            src["name"] = str(source_ref)
+        out["source"] = src
+    # Field aliases used by normalized catalog schemas.
+    aliases = {
+        "document_number": "publication_number",
+        "doc_number": "publication_number",
+        "abstract_summary": "abstract",
+        "classifications": "ipc",
+        "applicant": "assignee",
+    }
+    for src_key, dst_key in aliases.items():
+        if out.get(dst_key) in (None, "", [], {}) and out.get(src_key) not in (None, "", [], {}):
+            out[dst_key] = out[src_key]
+    if isinstance(out.get("classifications"), list) and not isinstance(out.get("ipc"), list):
+        out["ipc"] = out["classifications"]
+    # Normalize locator fields to stable strings while retaining raw objects.
+    for key in ("locator", "source_locator", "url", "application_locator"):
+        if isinstance(out.get(key), (dict, list)):
+            out[key + "_raw"] = out[key]
+            out[key] = canonical_locator(out[key])
+    # Priorities / related applications are retained verbatim and surfaced as
+    # explicit fields; the first observed priority becomes primary if none set.
+    priorities = out.get("priorities")
+    if isinstance(priorities, list):
+        pnums = []
+        cleaned_priorities = []
+        for item in priorities:
+            if isinstance(item, dict):
+                item = dict(item)
+                num = item.get("number") or item.get("priority_number") or item.get("document_number")
+                if isinstance(item.get("locator"), (dict, list)):
+                    item["locator_raw"] = item["locator"]
+                    item["locator"] = canonical_locator(item["locator"])
+                cleaned_priorities.append(item)
+            else:
+                num = item
+                cleaned_priorities.append(item)
+            if num:
+                pnums.append(num)
+        out["priorities"] = cleaned_priorities
+        out["priority_numbers"] = pnums
+        if out.get("priority_number") in (None, "") and pnums:
+            out["priority_number"] = pnums[0]
+    elif out.get("priority_numbers") and out.get("priority_number") in (None, ""):
+        out["priority_number"] = out["priority_numbers"][0]
+    related = out.get("related_applications")
+    if isinstance(related, list):
+        cleaned = []
+        for item in related:
+            if isinstance(item, dict):
+                item = dict(item)
+                if isinstance(item.get("locator"), (dict, list)):
+                    item["locator_raw"] = item["locator"]
+                    item["locator"] = canonical_locator(item["locator"])
+                cleaned.append(item)
+            elif item:
+                cleaned.append({"application_number": item})
+        out["related_applications"] = cleaned
+    # Claims may carry structured locators; keep raw and canonical forms.
+    claims = out.get("claims")
+    if isinstance(claims, list):
+        normalized_claims = []
+        for item in claims:
+            if isinstance(item, dict):
+                item = dict(item)
+                for key in ("locator", "source_locator"):
+                    if isinstance(item.get(key), (dict, list)):
+                        item[key + "_raw"] = item[key]
+                        item[key] = canonical_locator(item[key])
+                normalized_claims.append(item)
+            else:
+                normalized_claims.append(item)
+        out["claims"] = normalized_claims
+    cv = out.get("claim_versions")
+    if isinstance(cv, list):
+        normalized_cv = []
+        for item in cv:
+            if isinstance(item, dict):
+                item = dict(item)
+                for key in ("locator", "source_locator"):
+                    if isinstance(item.get(key), (dict, list)):
+                        item[key + "_raw"] = item[key]
+                        item[key] = canonical_locator(item[key])
+                normalized_cv.append(item)
+            else:
+                normalized_cv.append(item)
+        out["claim_versions"] = normalized_cv
+    # Status observations carry structured locators too.
+    obs = out.get("status_observations")
+    if isinstance(obs, list):
+        normalized_obs = []
+        for item in obs:
+            if isinstance(item, dict):
+                item = dict(item)
+                if isinstance(item.get("locator"), (dict, list)):
+                    item["locator_raw"] = item["locator"]
+                    item["locator"] = canonical_locator(item["locator"])
+                ref = item.get("source_id") or item.get("sourceId")
+                if ref and (sources_map.get(ref) or sources_map.get(str(ref).lower())):
+                    src = _normalize_source(sources_map.get(ref) or sources_map.get(str(ref).lower()), payload)
+                    if item.get("source") in (None, "") and src.get("name"):
+                        item["source"] = src.get("name")
+                    if item.get("source_kind") in (None, "") and src.get("kind"):
+                        item["source_kind"] = src.get("kind")
+                    if item.get("source_tier") in (None, "") and src.get("tier"):
+                        item["source_tier"] = src.get("tier")
+                normalized_obs.append(item)
+            else:
+                normalized_obs.append(item)
+        out["status_observations"] = normalized_obs
+    # Attach lane hint only when the record has no explicit lane metadata.
+    if lane_hint and not any(out.get(k) for k in ("document_type", "document_lane", "lane", "type")):
+        out["_container_lane"] = lane_hint
+    if isinstance(payload, dict) and "official_register_allowed" in payload:
+        out["_official_register_allowed"] = payload.get("official_register_allowed") is True
+    return out
+
+
+def discover_records(payload):
+    """Best-effort locate and normalize the candidate list in a case schema.
+
+    Combines separate patent/literature containers instead of silently taking
+    only the first list. Returns ``(records, path)``; never synthesises records
+    out of labels or prose.
+    """
+    lists = _collect_record_lists(payload)
+    if not lists:
         return [], None
-    for key in _RECORD_KEYS:
-        value = payload.get(key)
-        if isinstance(value, list) and all(
-            isinstance(x, dict) for x in value
-        ):
-            return value, key
-    nested = payload.get("data")
-    if isinstance(nested, dict):
-        inner, inner_path = discover_records(nested)
-        if inner:
-            return inner, ("data." + inner_path if inner_path else "data")
-    return [], None
+    sources_map, source_rows = _source_map(payload if isinstance(payload, dict) else {})
+    combined = []
+    seen = set()
+    paths = []
+    for path, lane, rows in lists:
+        paths.append(path)
+        for record in rows:
+            keys = _record_identity_keys(record)
+            # If a record has no identity at all, dedupe by canonical JSON.
+            if not keys:
+                keys = ["json:" + json.dumps(record, sort_keys=True, ensure_ascii=False)]
+            duplicate = any(k in seen for k in keys)
+            if duplicate:
+                continue
+            normalized = _normalize_record(record, payload if isinstance(payload, dict) else {},
+                                           lane, sources_map, source_rows, seen)
+            if normalized is None:
+                continue
+            for k in _record_identity_keys(normalized) or keys:
+                seen.add(k)
+            combined.append(normalized)
+    return combined, ",".join(paths) if paths else None
+
+
+def prepare_payload(payload):
+    """Normalize a case payload in place-safe fashion before the pipeline.
+
+    - resolves ``sources``/``source_id`` references and source tiers;
+    - collects separate patent/literature record containers into ``records``;
+    - normalizes query aliases (``id``/``mode``/``value``/``concepts``);
+    - propagates case-level ``as_of`` and ``official_register_allowed``.
+    """
+    if not isinstance(payload, dict):
+        return payload
+    out = dict(payload)
+    records, path = discover_records(out)
+    if records:
+        for key in list(out.keys()):
+            low = str(key).lower()
+            if key == "records" or low not in _RECORD_CONTAINER_LANES:
+                continue
+            if isinstance(out.get(key), list) and all(isinstance(x, dict) for x in out[key]):
+                out.pop(key, None)
+        out["records"] = records
+        out["_record_discovery_path"] = path
+    sources_map, source_rows = _source_map(out)
+    out["_resolved_sources"] = [ _normalize_source(r, out) for r in source_rows ]
+    # Query normalization (keeps original fields; adds canonical aliases).
+    queries = out.get("queries")
+    if isinstance(queries, list):
+        normalized_queries = []
+        for index, q in enumerate(queries):
+            if isinstance(q, str):
+                q = {"string": q}
+            if not isinstance(q, dict):
+                normalized_queries.append(q)
+                continue
+            q = dict(q)
+            if q.get("query_id") in (None, "") and q.get("id") not in (None, ""):
+                q["query_id"] = q["id"]
+            if q.get("query_id") in (None, ""):
+                q["query_id"] = "Q%03d" % (index + 1)
+            if q.get("string") in (None, "") and q.get("value") not in (None, ""):
+                q["string"] = q["value"]
+            if q.get("mode") not in (None, "") and q.get("type") in (None, ""):
+                q["type"] = q["mode"]
+            if q.get("date") in (None, "") and out.get("as_of"):
+                q["date"] = out["as_of"]
+            if q.get("source") in (None, ""):
+                ref = q.get("source_id") or q.get("sourceId")
+                if ref and ref in sources_map:
+                    src = _normalize_source(sources_map[ref], out)
+                    q["source"] = src.get("name") or ref
+                    if q.get("source_version") in (None, ""):
+                        q["source_version"] = src.get("version")
+                elif isinstance(out.get("sources"), list) and len(out["sources"]) == 1 and isinstance(out["sources"][0], dict):
+                    src = _normalize_source(out["sources"][0], out)
+                    if src.get("name"):
+                        q["source"] = src.get("name")
+                    if q.get("source_version") in (None, ""):
+                        q["source_version"] = src.get("version")
+                elif any(q.get(k) not in (None, "", [], {}) for k in (
+                        "value", "string", "query", "concepts", "concept_groups",
+                        "keywords", "terms", "classification_prefixes")):
+                    q["source"] = "case payload (case-supplied query)"
+                    if q.get("source_version") in (None, ""):
+                        q["source_version"] = out.get("version") or out.get("as_of")
+            normalized_queries.append(q)
+        out["queries"] = normalized_queries
+    return out
 
 
 def discover_output_contract(payload):
@@ -250,9 +699,19 @@ def discover_output_contract(payload):
     if contract is None:
         return []
     if isinstance(contract, dict):
+        if isinstance(contract.get("schema"), dict):
+            contract = contract["schema"]
+        if isinstance(contract, dict) and isinstance(contract.get("properties"), dict):
+            return [str(k) for k in contract["properties"].keys()]
         fields = contract.get("fields", contract)
         if isinstance(fields, list):
-            return [str(x) for x in fields]
+            names = []
+            for item in fields:
+                if isinstance(item, str):
+                    names.append(item)
+                elif isinstance(item, dict) and item.get("name"):
+                    names.append(str(item["name"]))
+            return names
         return [str(k) for k in fields.keys()]
     if isinstance(contract, list):
         names = []
@@ -263,6 +722,53 @@ def discover_output_contract(payload):
                 names.append(str(item["name"]))
         return names
     return []
+
+
+def discover_output_contract_specs(payload):
+    """Return an ordered mapping field-name -> declared type/description.
+
+    Supports list-of-names, list-of-{name,...}, mapping field->type,
+    ``{"fields": ...}``, and JSON-Schema-like ``{"properties": ...}`` or
+    ``{"schema": {...}}`` wrappers. Missing -> ``{}``.
+    """
+    if not isinstance(payload, dict):
+        return {}
+    contract = payload.get("output_contract")
+    if contract is None:
+        contract = payload.get("outputContract")
+    if contract is None and isinstance(payload.get("data"), dict):
+        contract = payload["data"].get("output_contract")
+        if contract is None:
+            contract = payload["data"].get("outputContract")
+    if contract is None:
+        return {}
+    if isinstance(contract, dict):
+        if isinstance(contract.get("schema"), dict):
+            contract = contract["schema"]
+        if isinstance(contract, dict) and isinstance(contract.get("properties"), dict):
+            props = contract["properties"]
+            return {str(k): v for k, v in props.items()}
+        fields = contract.get("fields", contract)
+        if isinstance(fields, list):
+            specs = {}
+            for item in fields:
+                if isinstance(item, str):
+                    specs[item] = None
+                elif isinstance(item, dict) and item.get("name"):
+                    specs[str(item["name"])] = {k: v for k, v in item.items() if k != "name"}
+            return specs
+        if isinstance(fields, dict):
+            return {str(k): v for k, v in fields.items()}
+        return {}
+    if isinstance(contract, list):
+        specs = {}
+        for item in contract:
+            if isinstance(item, str):
+                specs[item] = None
+            elif isinstance(item, dict) and item.get("name"):
+                specs[str(item["name"])] = {k: v for k, v in item.items() if k != "name"}
+        return specs
+    return {}
 
 
 def discover_case_id(payload):
@@ -328,12 +834,26 @@ def classify_source(source):
         source = {"name": source}
     if not isinstance(source, dict):
         return "unknown", "source descriptor is not an object"
-    tier = _clean(source.get("authorization_tier") or source.get("tier"))
-    if tier in AUTHORIZATION_TIERS:
+    raw_tier = _clean(source.get("authorization_tier") or source.get("tier")
+                      or source.get("access_level") or source.get("access")
+                      or source.get("license"))
+    tier = None
+    if raw_tier:
+        low = raw_tier.lower()
+        if low in AUTHORIZATION_TIERS:
+            tier = low
+        elif low in ("open", "public", "open_access", "authorized-open", "authorized_open"):
+            tier = "green"
+        elif low in ("limited", "locator_only", "authorized-limited", "authorized_limited"):
+            tier = "yellow"
+        elif low in ("restricted", "paywalled", "closed", "blocked"):
+            tier = "red"
+    if tier:
         return tier, "declared in case payload"
     if source.get("open_access") is True:
         return "green", "declared open_access"
-    if source.get("requires_login") is True or source.get("paywalled") is True:
+    if source.get("requires_login") is True or source.get("paywalled") is True \
+            or source.get("state") == "blocked":
         return "red", "declared restricted"
     return "unknown", "no explicit authorization metadata"
 
@@ -350,24 +870,109 @@ _SECONDARY_SOURCE_RE = re.compile(
 )
 
 
+def _status_value(row):
+    if isinstance(row, dict):
+        return _clean(row.get("value") or row.get("status") or row.get("current")
+                      or row.get("state"))
+    return _clean(row)
+
+
+def _status_date(row):
+    if not isinstance(row, dict):
+        return None
+    return _clean(row.get("query_date") or row.get("observed_on") or row.get("observed_at")
+                  or row.get("date") or row.get("as_of"))
+
+
 def evaluate_legal_status(record):
     """Return a legal-status row that never overstates its evidence.
 
     Rules (frozen scope: current official legal status is unknown):
       * official register + observed value + query date -> use it, tier=official
+        (unless the case explicitly says ``official_register_allowed: false``,
+        or the observation is explicitly marked ``verified_current: false``)
       * secondary aggregator / re-post -> keep value but mark unverified
+      * conflicting observations -> conflict, never pick one silently
       * anything else -> ``unknown`` with an explicit reason
     """
+    if not isinstance(record, dict):
+        return {"value": "unknown", "source": None, "query_date": None,
+                "evidence_tier": "none", "lag_flag": "unknown",
+                "can_assert_as_fact": False,
+                "reason": "record is not an object"}
+    allowed = record.get("_official_register_allowed")
+    # Status observations list (normalized catalog schema): preserve every row.
+    observations = record.get("status_observations")
+    if isinstance(observations, list) and observations:
+        rows = []
+        for obs in observations:
+            if not isinstance(obs, dict):
+                continue
+            value = _status_value(obs)
+            if not value:
+                continue
+            source = obs.get("source")
+            if isinstance(source, dict):
+                source = source.get("name")
+            source = _clean(source or obs.get("source_name") or obs.get("source_library")
+                            or obs.get("source_id"))
+            source_kind = _clean(obs.get("source_kind") or obs.get("kind"))
+            date = _status_date(obs)
+            verified = obs.get("verified_current")
+            rows.append({"value": value.lower(), "source": source, "source_kind": source_kind,
+                         "date": date, "verified_current": verified,
+                         "jurisdiction": obs.get("jurisdiction"),
+                         "effective_on": obs.get("effective_on")})
+        if rows:
+            distinct = {(r["value"], r.get("effective_on")) for r in rows}
+            if len({r["value"] for r in rows}) > 1:
+                return {"value": "conflict", "source": "multiple supplied observations",
+                        "query_date": None, "evidence_tier": "unverified_conflict",
+                        "lag_flag": "unknown", "can_assert_as_fact": False,
+                        "reason": "conflicting legal-status observations supplied; human review required",
+                        "observations": rows}
+            accepted = []
+            for row in rows:
+                official = bool(
+                    (row.get("source_kind") and str(row["source_kind"]).lower() in (
+                        "official_register", "official_document", "official"))
+                    or (row["source"] and _OFFICIAL_SOURCE_RE.search(row["source"]))
+                )
+                if not official or not row["date"] or row["verified_current"] is False:
+                    continue
+                if allowed is False:
+                    continue
+                accepted.append(row)
+            if accepted:
+                row = accepted[0]
+                return {"value": row["value"], "source": row["source"],
+                        "query_date": row["date"], "evidence_tier": "official_register",
+                        "lag_flag": "possible_lag_between_query_date_and_publication",
+                        "can_assert_as_fact": True,
+                        "reason": "observed on an identified official register with a query date",
+                        "observations": rows}
+            first = rows[0]
+            if any(r["source"] and _SECONDARY_SOURCE_RE.search(r["source"]) for r in rows):
+                return {"value": first["value"], "source": first["source"],
+                        "query_date": first["date"], "evidence_tier": "secondary_unverified",
+                        "lag_flag": "unknown", "can_assert_as_fact": False,
+                        "reason": "secondary/aggregator source; not a register observation",
+                        "observations": rows}
+            reason = ("official-register assertion not authorized by case scope"
+                      if allowed is False else
+                      "no observation is a verified-current official register record")
+            return {"value": first["value"] or "unknown", "source": first["source"],
+                    "query_date": first["date"], "evidence_tier": "unverified",
+                    "lag_flag": "unknown", "can_assert_as_fact": False,
+                    "reason": reason, "observations": rows}
     # Preserve conflicting observations instead of selecting the first source.
-    # Cases may provide a list under legal_status_sources or status_sources.
-    source_rows = None
-    if isinstance(record, dict):
-        source_rows = record.get("legal_status_sources") or record.get("status_sources")
+    source_rows = record.get("legal_status_sources") or record.get("status_sources")
     if isinstance(source_rows, list) and source_rows:
         values = []
         for row in source_rows:
-            if isinstance(row, dict) and _clean(row.get("value")):
-                values.append(_clean(row.get("value")).lower())
+            value = _status_value(row)
+            if value:
+                values.append(value.lower())
         if len(set(values)) > 1:
             return {"value": "conflict", "source": "multiple supplied observations",
                     "query_date": None, "evidence_tier": "unverified_conflict",
@@ -375,7 +980,7 @@ def evaluate_legal_status(record):
                     "reason": "conflicting legal-status observations supplied; human review required"}
     provided = None
     for key in ("legal_status", "legalStatus", "status", "legal_state"):
-        if isinstance(record, dict) and key in record and record[key] not in (None, "", [], {}):
+        if key in record and record[key] not in (None, "", [], {}):
             provided = record[key]
             break
     if provided is None:
@@ -400,10 +1005,15 @@ def evaluate_legal_status(record):
             "can_assert_as_fact": False,
             "reason": "legal-status payload was not an object",
         }
-    value = _clean(provided.get("value"))
-    source = _clean(provided.get("source"))
-    query_date = _clean(provided.get("query_date") or provided.get("observed_at"))
-    if value and source and query_date and _OFFICIAL_SOURCE_RE.search(source):
+    value = _status_value(provided)
+    source = provided.get("source")
+    if isinstance(source, dict):
+        source = source.get("name")
+    source = _clean(source)
+    query_date = _status_date(provided)
+    verified = provided.get("verified_current")
+    if value and source and query_date and _OFFICIAL_SOURCE_RE.search(source) \
+            and verified is not False and allowed is not False:
         return {
             "value": value,
             "source": source,
@@ -423,6 +1033,12 @@ def evaluate_legal_status(record):
             "can_assert_as_fact": False,
             "reason": "secondary/aggregator source; not a register observation",
         }
+    reason = "source is not an identified official register"
+    if value and source and query_date and _OFFICIAL_SOURCE_RE.search(source):
+        if allowed is False:
+            reason = "official-register assertion not authorized by case scope"
+        elif verified is False:
+            reason = "observation is not verified current"
     return {
         "value": value or "unknown",
         "source": source,
@@ -430,7 +1046,7 @@ def evaluate_legal_status(record):
         "evidence_tier": "unverified",
         "lag_flag": "unknown",
         "can_assert_as_fact": False,
-        "reason": "source is not an identified official register",
+        "reason": reason,
     }
 
 

@@ -39,7 +39,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from common import discover_records, dump_json, extract_identifiers, load_json, normalize_identifier  # noqa: E402
+from common import (discover_records, dump_json, extract_identifiers, load_json,  # noqa: E402
+                    normalize_identifier, prepare_payload)
 
 SCHEMA = "patent-search-skill/ingest-files/1.0"
 
@@ -349,6 +350,34 @@ def discover_file_refs(payload):
             elif isinstance(value, (dict, list)):
                 walk(value, depth + 1)
 
+    # Declared source material paths (e.g. normalized catalog sources[].path).
+    if isinstance(payload, dict):
+        sources = payload.get("sources")
+        if isinstance(sources, dict):
+            sources = [dict(v, id=k) if isinstance(v, dict) else {"id": k, "path": v}
+                       for k, v in sources.items()]
+        if isinstance(sources, list):
+            for entry in sources:
+                if not isinstance(entry, dict):
+                    continue
+                path = entry.get("path") or entry.get("file_path") or entry.get("file")
+                if not isinstance(path, str) or not path.strip():
+                    continue
+                if path.lower().startswith(("http://", "https://")):
+                    continue
+                kind = str(entry.get("kind") or "").lower()
+                role = "file"
+                if "claim" in kind:
+                    role = "claims"
+                elif "paper" in kind or "literature" in kind or "article" in kind:
+                    role = "scientific_paper"
+                elif "official_document" in kind or "facsimile" in kind or "patent" in kind:
+                    role = "uspto_facsimile"
+                if path.strip() not in seen:
+                    seen.add(path.strip())
+                    refs.append({"path": path.strip(), "role": role,
+                                 "label": entry.get("name") or entry.get("id"),
+                                 "kind_source": "sources[].path"})
     walk(payload, 0)
     return refs
 
@@ -1568,6 +1597,7 @@ def _attach_claims_file_records(records):
 
 def ingest(payload, files_root, work_dir, input_path=None, scan_unlisted=True):
     """Merge inline records with file-derived records and attach provenance."""
+    payload = prepare_payload(payload)
     resources = read_resources_yaml(files_root)
     refs = discover_file_refs(payload)
     inline_records, inline_path = discover_records(payload)
@@ -1691,8 +1721,11 @@ def ingest(payload, files_root, work_dir, input_path=None, scan_unlisted=True):
         file_records.append(rec)
 
     out = dict(payload) if isinstance(payload, dict) else {}
-    for k in ("candidates", "records", "patents", "results", "items",
-              "corpus", "search_results"):
+    for k in ("candidates", "records", "patents", "patent_records", "literature",
+              "literature_records", "papers", "paper_records", "technical_literature",
+              "technical_literature_records", "npl", "non_patent_literature", "articles",
+              "documents", "results", "items", "corpus", "search_results", "hits",
+              "entries", "docs"):
         out.pop(k, None)
     records = _attach_claims_file_records(list(inline_records) + file_records)
     records, merged_file_record_count = _merge_duplicate_file_records(records)

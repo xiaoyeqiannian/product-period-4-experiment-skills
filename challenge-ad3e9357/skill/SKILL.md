@@ -88,9 +88,25 @@ default) contains:
   extraction engine/tool, declared-tool basis, render engine/pages, text chars,
   unreadable flag and parsed-record count (payload references and bounded
   files-root scan);
-- every field declared in the case `output_contract`, preserved verbatim
-  (unknown fields are explicit `null` with the reason recorded in
-  `_output_contract_fill`), and a non-placeholder `case_id`.
+- **normalized catalog inputs** — separate `patents`/`literature`/`papers`
+  lists are combined and de-duplicated, `sources` are resolved by `source_id`
+  (green/yellow/red permissions, red content redacted), record aliases
+  (`document_number`, `abstract_summary`, `classifications`) and structured
+  locators are normalized with raw objects retained, `queries` with
+  `id`/`mode`/`value`/`concepts`/`classification_prefixes` are classified and
+  expanded, `priorities`/`related_applications`/shared application numbers
+  produce evidence-only family links, `status_observations` preserve conflicts
+  and respect `official_register_allowed`, and `claims` summaries with
+  structured locators keep `document_id`/`basis` metadata
+  (`references/schema_normalization.md`);
+- top-level typed `patent_records`, `literature_records`, `sources`,
+  `family`, `coverage`, `status_detail` and `queries` arrays in addition to
+  the rich internal matrix; every field declared in the case
+  `output_contract` (list, type mapping or JSON-Schema-like `properties`) is
+  filled type-aware (when `status` is declared a string, the state string is
+  emitted and the full object stays under `status_detail`), with any empty
+  fallback recorded in `_output_contract_fill` and surfaced in `uncertainty`,
+  plus a non-placeholder `case_id`.
 
 Real rendered previews `evidence_matrix.pdf` and `evidence_matrix.png` are
 written under the preview directory (`run/output/`) — not placeholders; the PNG
