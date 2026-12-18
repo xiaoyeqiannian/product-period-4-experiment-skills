@@ -1,0 +1,670 @@
+{
+  "schema_version": "patent-search-skill/1.0",
+  "case_id": "SYNTHETIC-DEMO-0001",
+  "case_id_status": "provided",
+  "generated_at": "2026-01-15T00:00:00Z",
+  "records_path": "candidates",
+  "status": {
+    "state": "partial",
+    "reason": "structured retrieval and evidence matrix produced for the supplied corpus; current official legal status remains unknown in the frozen scope and the observed family links are not exhaustive",
+    "completed": [
+      "identified candidate records from the supplied payload",
+      "normalized publication/application/grant/priority identifiers with raw values preserved",
+      "labelled family scope with deterministic, evidence-only rules",
+      "evaluated legal-status evidence without asserting unknown status as fact",
+      "produced a per-candidate evidence matrix"
+    ],
+    "not_completed": [
+      "no new retrieval was performed against an external database by this offline builder",
+      "official legal status not confirmed (frozen scope declares it unknown)",
+      "family membership beyond the supplied corpus not resolved"
+    ],
+    "permission_denied": [
+      "C0004"
+    ],
+    "needs_review": []
+  },
+  "candidates": [
+    {
+      "candidate_id": "C0001",
+      "record_locator": "records[0]",
+      "identifiers": {
+        "publication_number": {
+          "raw": "US 2020/0123456 A1",
+          "normalized": "US20200123456A1",
+          "kind": "publication",
+          "kind_code": "A1",
+          "country": "US",
+          "rule": "country_prefix=US; kind_code=A1; strip_separators_from_digits",
+          "confidence": "high",
+          "flags": []
+        },
+        "application_number": {
+          "raw": "US 16/123,456",
+          "normalized": "US16123456",
+          "kind": "application",
+          "kind_code": null,
+          "country": "US",
+          "rule": "country_prefix=US; strip_separators_from_digits",
+          "confidence": "high",
+          "flags": []
+        },
+        "priority_number": {
+          "raw": "US 62/123,456",
+          "normalized": "US62123456",
+          "kind": "priority",
+          "kind_code": null,
+          "country": "US",
+          "rule": "country_prefix=US; strip_separators_from_digits",
+          "confidence": "high",
+          "flags": []
+        }
+      },
+      "source": {
+        "library": "synthetic-demo-register",
+        "version": "2026.01",
+        "query_date": "2026-01-15",
+        "locator": "https://demo.invalid/records/DEMO-1",
+        "authorization_tier": "green",
+        "authorization_label": "authorized-open",
+        "tier_reason": "declared in case payload",
+        "can_display": true,
+        "fallback": "none-needed"
+      },
+      "query": {
+        "query_id": "Q001",
+        "string": "(solid electrolyte OR sulfide electrolyte) AND (H01M10/0562)",
+        "fields": [
+          "title",
+          "abstract",
+          "claims",
+          "cpc"
+        ],
+        "sort": "relevance",
+        "date": "2026-01-15",
+        "source": "synthetic-demo-register"
+      },
+      "relevance": {
+        "rationale": "Demonstrates an explicit family link plus a publication number.",
+        "matched_terms": [
+          "solid electrolyte",
+          "sulfide"
+        ],
+        "classification": [
+          "H01M10/0562"
+        ],
+        "citation_context": null,
+        "citation_context_status": "missing",
+        "screening_basis": "observable case evidence only; no generated similarity score"
+      },
+      "document_lane": {
+        "value": "patent",
+        "basis": "patent identifier metadata"
+      },
+      "family": {
+        "family_id": "L-DOCDBDEMO1",
+        "family_scope": "observed_link",
+        "family_evidence": [
+          "explicit family_id from case payload: DOCDB-DEMO-1"
+        ],
+        "members_observed": 1,
+        "family_confidence": "medium",
+        "scope_unknown": false,
+        "human_review": "optional"
+      },
+      "legal_status": {
+        "value": "active",
+        "source": "USPTO Patent Center (DEMO)",
+        "query_date": "2026-01-15",
+        "evidence_tier": "official_register",
+        "lag_flag": "possible_lag_between_query_date_and_publication",
+        "can_assert_as_fact": true,
+        "reason": "observed on an identified official register with a query date"
+      },
+      "claim_scope": {
+        "as_reported": null,
+        "source_locator": null,
+        "versions": [],
+        "version_count": 0,
+        "overreach_flag": false,
+        "reason": "no claim text in the supplied record"
+      },
+      "screening": {
+        "decision": "include",
+        "reasons": [
+          "source tier is authorized-open"
+        ]
+      },
+      "status": "included",
+      "uncertainty": []
+    },
+    {
+      "candidate_id": "C0002",
+      "record_locator": "records[1]",
+      "identifiers": {
+        "publication_number": {
+          "raw": "US 2021/0654321 A1",
+          "normalized": "US20210654321A1",
+          "kind": "publication",
+          "kind_code": "A1",
+          "country": "US",
+          "rule": "country_prefix=US; kind_code=A1; strip_separators_from_digits",
+          "confidence": "high",
+          "flags": []
+        },
+        "application_number": {
+          "raw": "US 17/654,321",
+          "normalized": "US17654321",
+          "kind": "application",
+          "kind_code": null,
+          "country": "US",
+          "rule": "country_prefix=US; strip_separators_from_digits",
+          "confidence": "high",
+          "flags": []
+        },
+        "priority_number": {
+          "raw": "US 62/123,456",
+          "normalized": "US62123456",
+          "kind": "priority",
+          "kind_code": null,
+          "country": "US",
+          "rule": "country_prefix=US; strip_separators_from_digits",
+          "confidence": "high",
+          "flags": []
+        }
+      },
+      "source": {
+        "library": "synthetic-demo-register",
+        "version": "2026.01",
+        "query_date": "2026-01-15",
+        "locator": "https://demo.invalid/records/DEMO-2",
+        "authorization_tier": "green",
+        "authorization_label": "authorized-open",
+        "tier_reason": "declared in case payload",
+        "can_display": true,
+        "fallback": "none-needed"
+      },
+      "query": {
+        "query_id": "Q001",
+        "string": "(solid electrolyte OR sulfide electrolyte) AND (H01M10/0562)",
+        "fields": [
+          "title",
+          "abstract",
+          "claims",
+          "cpc"
+        ],
+        "sort": "relevance",
+        "date": "2026-01-15",
+        "source": "synthetic-demo-register"
+      },
+      "relevance": {
+        "rationale": "Shares the priority document with the first demo record.",
+        "matched_terms": [
+          "solid electrolyte",
+          "sulfide"
+        ],
+        "classification": [
+          "H01M10/0562"
+        ],
+        "citation_context": null,
+        "citation_context_status": "missing",
+        "screening_basis": "observable case evidence only; no generated similarity score"
+      },
+      "document_lane": {
+        "value": "patent",
+        "basis": "patent identifier metadata"
+      },
+      "family": {
+        "family_id": "F-US62123456",
+        "family_scope": "simple_family",
+        "family_evidence": [
+          "shared priority document: US62123456"
+        ],
+        "members_observed": 2,
+        "family_confidence": "medium",
+        "scope_unknown": false,
+        "human_review": "recommended: observed links are not an exhaustive family and do not prove equal claim scope"
+      },
+      "legal_status": {
+        "value": "unknown",
+        "source": null,
+        "query_date": null,
+        "evidence_tier": "none",
+        "lag_flag": "unknown",
+        "can_assert_as_fact": false,
+        "reason": "no official-register observation supplied with the case"
+      },
+      "claim_scope": {
+        "as_reported": null,
+        "source_locator": null,
+        "versions": [],
+        "version_count": 0,
+        "overreach_flag": false,
+        "reason": "no claim text in the supplied record"
+      },
+      "screening": {
+        "decision": "include",
+        "reasons": [
+          "source tier is authorized-open"
+        ]
+      },
+      "status": "included",
+      "uncertainty": [
+        "legal status is not asserted as fact: no official-register observation supplied with the case"
+      ]
+    },
+    {
+      "candidate_id": "C0003",
+      "record_locator": "records[2]",
+      "identifiers": {
+        "publication_number": {
+          "raw": "US 2019/0111222 A1",
+          "normalized": "US20190111222A1",
+          "kind": "publication",
+          "kind_code": "A1",
+          "country": "US",
+          "rule": "country_prefix=US; kind_code=A1; strip_separators_from_digits",
+          "confidence": "high",
+          "flags": []
+        },
+        "priority_number": {
+          "raw": "US 62/999,999",
+          "normalized": "US62999999",
+          "kind": "priority",
+          "kind_code": null,
+          "country": "US",
+          "rule": "country_prefix=US; strip_separators_from_digits",
+          "confidence": "high",
+          "flags": []
+        }
+      },
+      "source": {
+        "library": "synthetic-demo-register",
+        "version": "2026.01",
+        "query_date": "2026-01-15",
+        "locator": "https://demo.invalid/records/DEMO-3",
+        "authorization_tier": "green",
+        "authorization_label": "authorized-open",
+        "tier_reason": "declared in case payload",
+        "can_display": true,
+        "fallback": "none-needed"
+      },
+      "query": {
+        "query_id": "Q001",
+        "string": "(solid electrolyte OR sulfide electrolyte) AND (H01M10/0562)",
+        "fields": [
+          "title",
+          "abstract",
+          "claims",
+          "cpc"
+        ],
+        "sort": "relevance",
+        "date": "2026-01-15",
+        "source": "synthetic-demo-register"
+      },
+      "relevance": {
+        "rationale": "Same keywords but a different priority document; must not merge into the first family.",
+        "matched_terms": [
+          "solid electrolyte",
+          "sulfide"
+        ],
+        "classification": [],
+        "citation_context": null,
+        "citation_context_status": "missing",
+        "screening_basis": "observable case evidence only; no generated similarity score"
+      },
+      "document_lane": {
+        "value": "patent",
+        "basis": "patent identifier metadata"
+      },
+      "family": {
+        "family_id": "F-US62999999",
+        "family_scope": "unknown",
+        "family_evidence": [
+          "unique priority document in the supplied corpus: US62999999",
+          "no other member observed; family scope not established"
+        ],
+        "members_observed": 1,
+        "family_confidence": "low",
+        "scope_unknown": true,
+        "human_review": "required: only one record carries this priority; a family cannot be grounded in the supplied source"
+      },
+      "legal_status": {
+        "value": "unknown",
+        "source": null,
+        "query_date": null,
+        "evidence_tier": "none",
+        "lag_flag": "unknown",
+        "can_assert_as_fact": false,
+        "reason": "no official-register observation supplied with the case"
+      },
+      "claim_scope": {
+        "as_reported": "A composition comprising a sulfide solid electrolyte.",
+        "source_locator": "https://demo.invalid/records/DEMO-3/claims#1",
+        "versions": [
+          {
+            "version": null,
+            "claim_number": null,
+            "text": "A composition comprising a sulfide solid electrolyte.",
+            "source_locator": "https://demo.invalid/records/DEMO-3/claims#1",
+            "location_present": true,
+            "overreach_flag": false
+          }
+        ],
+        "version_count": 1,
+        "distinct_versions": [
+          "(none)"
+        ],
+        "without_location_count": 0,
+        "overreach_flag": false,
+        "reason": "claim versions retained with their source locators; no scope interpretation is made"
+      },
+      "screening": {
+        "decision": "include",
+        "reasons": [
+          "source tier is authorized-open"
+        ]
+      },
+      "status": "included",
+      "uncertainty": [
+        "family scope unresolved; human review required",
+        "legal status is not asserted as fact: no official-register observation supplied with the case"
+      ]
+    },
+    {
+      "candidate_id": "C0004",
+      "record_locator": "records[3]",
+      "identifiers": {
+        "publication_number": {
+          "raw": "US 2018/0999888 A1",
+          "normalized": "US20180999888A1",
+          "kind": "publication",
+          "kind_code": "A1",
+          "country": "US",
+          "rule": "country_prefix=US; kind_code=A1; strip_separators_from_digits",
+          "confidence": "high",
+          "flags": []
+        }
+      },
+      "source": {
+        "library": "synthetic-paywalled-register",
+        "version": "2026.01",
+        "query_date": "2026-01-15",
+        "locator": "https://restricted.invalid/records/DEMO-4",
+        "authorization_tier": "red",
+        "authorization_label": "not-authorized",
+        "tier_reason": "declared restricted",
+        "can_display": false,
+        "fallback": "record permission_denied status; do not fetch or display"
+      },
+      "query": {
+        "query_id": "Q001",
+        "string": "(solid electrolyte OR sulfide electrolyte) AND (H01M10/0562)",
+        "fields": [
+          "title",
+          "abstract",
+          "claims",
+          "cpc"
+        ],
+        "sort": "relevance",
+        "date": "2026-01-15",
+        "source": "synthetic-demo-register"
+      },
+      "relevance": {
+        "rationale": "Restricted-source record used to demonstrate capability degradation.",
+        "matched_terms": [],
+        "classification": [],
+        "citation_context": null,
+        "citation_context_status": "missing",
+        "screening_basis": "observable case evidence only; no generated similarity score"
+      },
+      "document_lane": {
+        "value": "patent",
+        "basis": "patent identifier metadata"
+      },
+      "family": {
+        "family_id": null,
+        "family_scope": "unknown",
+        "family_evidence": [
+          "no priority document or explicit family link in the supplied record"
+        ],
+        "members_observed": 0,
+        "family_confidence": "low",
+        "scope_unknown": true,
+        "human_review": "required: cannot ground a family relation in the supplied source"
+      },
+      "legal_status": {
+        "value": "granted",
+        "source": "PatentGuru",
+        "query_date": "2024-06-01",
+        "evidence_tier": "secondary_unverified",
+        "lag_flag": "unknown",
+        "can_assert_as_fact": false,
+        "reason": "secondary/aggregator source; not a register observation"
+      },
+      "claim_scope": {
+        "as_reported": null,
+        "source_locator": null,
+        "versions": [],
+        "version_count": 0,
+        "overreach_flag": false,
+        "reason": "no claim text in the supplied record"
+      },
+      "screening": {
+        "decision": "excluded",
+        "reasons": [
+          "source is not authorized; not fetched or displayed"
+        ]
+      },
+      "status": "permission_denied",
+      "uncertainty": [
+        "family scope unresolved; human review required",
+        "legal status is not asserted as fact: secondary/aggregator source; not a register observation"
+      ]
+    }
+  ],
+  "coverage": {
+    "lane_counts": {
+      "patent": 4,
+      "technical_literature": 0,
+      "unknown": 0
+    },
+    "query_lane_counts": {
+      "patent": 0,
+      "technical_literature": 0,
+      "unknown": 1
+    },
+    "query_count": 1,
+    "missing_lanes": [
+      "technical_literature"
+    ],
+    "missing_query_lanes": [
+      "patent",
+      "technical_literature"
+    ],
+    "query_provenance_missing": [],
+    "technical_literature_gap": [
+      "no technical-literature record with DOI/venue or explicit non-patent type was supplied"
+    ],
+    "coverage_basis": "result lanes and query lanes are counted only from explicit supplied metadata; absent lanes and incomplete query provenance are reported"
+  },
+  "evidence": [
+    {
+      "candidate_id": "C0001",
+      "record_locator": "records[0]",
+      "source_library": "synthetic-demo-register",
+      "source_version": "2026.01",
+      "query_date": "2026-01-15",
+      "source_locator": "https://demo.invalid/records/DEMO-1",
+      "authorization_tier": "green",
+      "identifier_extraction_rule": {
+        "publication_number": "country_prefix=US; kind_code=A1; strip_separators_from_digits",
+        "application_number": "country_prefix=US; strip_separators_from_digits",
+        "priority_number": "country_prefix=US; strip_separators_from_digits"
+      },
+      "family_evidence": [
+        "explicit family_id from case payload: DOCDB-DEMO-1"
+      ],
+      "legal_status_evidence_tier": "official_register",
+      "uncertainty": []
+    },
+    {
+      "candidate_id": "C0002",
+      "record_locator": "records[1]",
+      "source_library": "synthetic-demo-register",
+      "source_version": "2026.01",
+      "query_date": "2026-01-15",
+      "source_locator": "https://demo.invalid/records/DEMO-2",
+      "authorization_tier": "green",
+      "identifier_extraction_rule": {
+        "publication_number": "country_prefix=US; kind_code=A1; strip_separators_from_digits",
+        "application_number": "country_prefix=US; strip_separators_from_digits",
+        "priority_number": "country_prefix=US; strip_separators_from_digits"
+      },
+      "family_evidence": [
+        "shared priority document: US62123456"
+      ],
+      "legal_status_evidence_tier": "none",
+      "uncertainty": [
+        "legal status is not asserted as fact: no official-register observation supplied with the case"
+      ]
+    },
+    {
+      "candidate_id": "C0003",
+      "record_locator": "records[2]",
+      "source_library": "synthetic-demo-register",
+      "source_version": "2026.01",
+      "query_date": "2026-01-15",
+      "source_locator": "https://demo.invalid/records/DEMO-3",
+      "authorization_tier": "green",
+      "identifier_extraction_rule": {
+        "publication_number": "country_prefix=US; kind_code=A1; strip_separators_from_digits",
+        "priority_number": "country_prefix=US; strip_separators_from_digits"
+      },
+      "family_evidence": [
+        "unique priority document in the supplied corpus: US62999999",
+        "no other member observed; family scope not established"
+      ],
+      "legal_status_evidence_tier": "none",
+      "uncertainty": [
+        "family scope unresolved; human review required",
+        "legal status is not asserted as fact: no official-register observation supplied with the case"
+      ]
+    },
+    {
+      "candidate_id": "C0004",
+      "record_locator": "records[3]",
+      "source_library": "synthetic-paywalled-register",
+      "source_version": "2026.01",
+      "query_date": "2026-01-15",
+      "source_locator": "https://restricted.invalid/records/DEMO-4",
+      "authorization_tier": "red",
+      "identifier_extraction_rule": {
+        "publication_number": "country_prefix=US; kind_code=A1; strip_separators_from_digits"
+      },
+      "family_evidence": [
+        "no priority document or explicit family link in the supplied record"
+      ],
+      "legal_status_evidence_tier": "secondary_unverified",
+      "uncertainty": [
+        "family scope unresolved; human review required",
+        "legal status is not asserted as fact: secondary/aggregator source; not a register observation"
+      ]
+    }
+  ],
+  "query_trace": [
+    {
+      "query_id": "Q001",
+      "string": "(solid electrolyte OR sulfide electrolyte) AND (H01M10/0562)",
+      "fields": [
+        "title",
+        "abstract",
+        "claims",
+        "cpc"
+      ],
+      "sort": "relevance",
+      "date": "2026-01-15",
+      "source": "synthetic-demo-register"
+    }
+  ],
+  "family_diagnostics": {
+    "explicit_link_groups": 1,
+    "simple_family_groups": 2,
+    "extended_family_joins": 0,
+    "explicit_priority_conflicts": [],
+    "unresolved_records": 2,
+    "note": "Counts are over the supplied corpus only. The frozen scope states that observed links are not exhaustive families and not equal claim scope; members not present in the corpus are never invented."
+  },
+  "source_authorization": {
+    "tiers_seen": [
+      "green",
+      "red"
+    ],
+    "tier_definitions": {
+      "green": {
+        "label": "authorized-open",
+        "can_display": true,
+        "can_retain": true,
+        "fallback": "none-needed"
+      },
+      "yellow": {
+        "label": "authorized-limited",
+        "can_display": "field-scoped only; see references/source_authorization.md",
+        "can_retain": "query metadata and derived evidence only",
+        "fallback": "drop restricted fields, keep locator + derived conclusion"
+      },
+      "red": {
+        "label": "not-authorized",
+        "can_display": false,
+        "can_retain": false,
+        "fallback": "record permission_denied status; do not fetch or display"
+      },
+      "unknown": {
+        "label": "authorization-unverified",
+        "can_display": false,
+        "can_retain": false,
+        "fallback": "record not_authorized_unknown status; request human confirmation"
+      }
+    },
+    "permission_denied": [
+      "C0004"
+    ],
+    "not_fetched": [
+      "C0004"
+    ]
+  },
+  "uncertainty": [
+    "family scope unresolved; human review required",
+    "legal status is not asserted as fact: no official-register observation supplied with the case",
+    "legal status is not asserted as fact: secondary/aggregator source; not a register observation",
+    "query lane not explicitly represented: patent, technical_literature",
+    "retrieval lane missing from supplied corpus: technical_literature"
+  ],
+  "change_log": [
+    "initial structured result produced by build_result.py",
+    "query trace deduplicated by complete query record while preserving first-seen order",
+    "no field fabricated; missing evidence recorded as null plus uncertainty"
+  ],
+  "limits": [
+    "the frozen source scope is a finite corpus; completeness is bounded by the supplied records",
+    "observed family links are not exhaustive and do not establish equal claim scope",
+    "current official legal status is unknown unless an official-register observation is supplied",
+    "the WO merged-OCR boundary, if present, is preserved and not silently cleaned"
+  ],
+  "_output_contract_fill": {
+    "case_id": "native",
+    "candidates": "native",
+    "evidence": "native",
+    "query_trace": "native",
+    "status": "native",
+    "uncertainty": "native"
+  },
+  "_output_contract_fields": [
+    "case_id",
+    "candidates",
+    "evidence",
+    "query_trace",
+    "status",
+    "uncertainty"
+  ]
+}

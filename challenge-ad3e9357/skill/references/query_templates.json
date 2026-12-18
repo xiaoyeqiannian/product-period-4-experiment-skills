@@ -1,0 +1,52 @@
+{
+  "schema_version": "patent-search-skill/1.0",
+  "note": "Reusable query templates. Every executed query must be recorded in the result's query_trace with source, version, query date, fields and sort so a reviewer can replay it.",
+  "principles": [
+    "Start from the inventive concept, then broaden iteratively.",
+    "Combine a classification (IPC/CPC) clause with keyword and assignee clauses.",
+    "Patent literature and non-patent literature use different sources and fields.",
+    "Never merge results across sources without keeping the source locator."
+  ],
+  "templates": [
+    {
+      "id": "QT-NUMBER",
+      "purpose": "Resolve a known publication/application/grant/priority number.",
+      "fields": ["publication_number", "application_number", "grant_number", "priority_number"],
+      "pattern": "<normalized_identifier>",
+      "expected_source": "authorized patent register or full-text database",
+      "verification": "Confirm the number exists and the document kind matches the query intent (publication vs grant)."
+    },
+    {
+      "id": "QT-TOPIC-CLASS",
+      "purpose": "Topic search constrained by classification.",
+      "fields": ["title", "abstract", "claims", "ipc", "cpc"],
+      "pattern": "(<term1> OR <term2>) AND (<ipc/cpc clause>)",
+      "expected_source": "authorized patent database with classification fields",
+      "verification": "Screen hits against the inventive concept; record the screening rationale per hit."
+    },
+    {
+      "id": "QT-ASSIGNEE",
+      "purpose": "Find who else is working on the topic.",
+      "fields": ["assignee", "applicant", "title", "abstract", "cpc"],
+      "pattern": "pa=(<assignee>) AND (<topic terms>)",
+      "expected_source": "authorized patent database",
+      "verification": "Distinguish current assignee from original applicant; record the field used."
+    },
+    {
+      "id": "QT-CITATION",
+      "purpose": "Recall expansion through forward/backward citations.",
+      "fields": ["citations", "cited_by", "family"],
+      "pattern": "<seed_document_id> -> citations",
+      "expected_source": "authorized database exposing citation fields",
+      "verification": "Citation expansion is a recall aid only; every hit must be re-verified before entering the result set."
+    },
+    {
+      "id": "QT-NPL",
+      "purpose": "Find same-topic non-patent literature.",
+      "fields": ["title", "abstract", "keywords", "venue", "year"],
+      "pattern": "(<term1> OR <term2>) AND (<domain terms>)",
+      "expected_source": "authorized scholarly database",
+      "verification": "Label as non-patent literature; never present a paper as a patent family member."
+    }
+  ]
+}

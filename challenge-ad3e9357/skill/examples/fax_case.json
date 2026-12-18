@@ -1,0 +1,49 @@
+{
+  "example": true,
+  "case_id": "SYNTHETIC-FAX-0002",
+  "_notice": "Illustrative synthetic fax fixture for the actual-file reading tests. It is NOT a formal challenge case and NOT a case answer. All numbers are fabricated for demonstration only.",
+  "output_contract": ["case_id", "candidates", "evidence", "query_trace", "status", "uncertainty"],
+  "files": [
+    {"path": "/input/facsimile_1.pdf", "kind": "uspto_facsimile", "notes": "image-only fax, no text layer"},
+    {"path": "/input/comparison_paper.pdf", "kind": "scientific_paper", "notes": "text-layer PDF"}
+  ],
+  "queries": [
+    {"query_id": "QPAT", "lane": "patent", "string": "WO 2020/123456", "fields": ["publication_number", "claims"], "date": "2026-12-02", "source": "authorized-patent-register-2026.12"},
+    {"query_id": "QNPL", "lane": "technical_literature", "string": "perovskite stability", "fields": ["title", "abstract", "doi"], "date": "2026-12-02", "source": "authorized-open-literature-index-2026.12"}
+  ],
+  "candidates": [
+    {
+      "title": "Perovskite solar cell (WO, merged-OCR boundary)",
+      "document_type": "patent",
+      "publication_number": "WO 2020/123456PCT/US2020",
+      "ocr_source_text": "col L: \"WO 2020/123456\"  col R: \"PCT/US2020/...\" merged at fax column boundary",
+      "ocred_from": "/input/facsimile_1.pdf#page1",
+      "locator": "https://demo.invalid/facsimile/1#page1",
+      "matched_terms": ["perovskite"],
+      "ipc": ["H01L31/0256"],
+      "source": {"name": "authorized-patent-register", "version": "2026.12", "query_date": "2026-12-02", "authorization_tier": "green"}
+    },
+    {
+      "title": "Perovskite tandem cell granted patent",
+      "document_type": "patent",
+      "grant_number": "US 10,998,760 B2",
+      "priority_number": "US 62/888,111",
+      "locator": "https://demo.invalid/register/US10998760",
+      "matched_terms": ["perovskite", "tandem"],
+      "ipc": ["H01L31/075"],
+      "source": {"name": "authorized-patent-register", "version": "2026.12", "query_date": "2026-12-02", "authorization_tier": "green"}
+    },
+    {
+      "title": "Operational stability of perovskite photovoltaics (comparison paper)",
+      "document_type": "technical_literature",
+      "doi": "10.1000/example.fax.2026.01",
+      "venue": "Open Energy Materials",
+      "year": "2026",
+      "locator": "https://doi.org/10.1000/example.fax.2026.01",
+      "ocred_from": "/input/comparison_paper.pdf",
+      "matched_terms": ["perovskite", "stability"],
+      "relevance_rationale": "DOI-indexed technical literature matched to the NPL query",
+      "source": {"name": "authorized-open-literature-index", "version": "2026.12", "query_date": "2026-12-02", "authorization_tier": "green"}
+    }
+  ]
+}

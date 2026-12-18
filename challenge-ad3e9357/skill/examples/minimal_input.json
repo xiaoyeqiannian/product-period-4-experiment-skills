@@ -1,0 +1,89 @@
+{
+  "example": true,
+  "case_id": "SYNTHETIC-DEMO-0001",
+  "_notice": "Illustrative synthetic input for the minimal invocation example. It is NOT a formal challenge case and NOT a case answer. All identifiers below are fabricated for demonstration only.",
+  "queries": [
+    {
+      "query_id": "Q001",
+      "string": "(solid electrolyte OR sulfide electrolyte) AND (H01M10/0562)",
+      "fields": ["title", "abstract", "claims", "cpc"],
+      "sort": "relevance",
+      "date": "2026-01-15",
+      "source": "synthetic-demo-register"
+    }
+  ],
+  "output_contract": ["case_id", "candidates", "evidence", "query_trace", "status", "uncertainty"],
+  "candidates": [
+    {
+      "title": "Sulfide solid electrolyte composition (DEMO)",
+      "publication_number": "US 2020/0123456 A1",
+      "application_number": "US 16/123,456",
+      "priority_number": "US 62/123,456",
+      "family_id": "DOCDB-DEMO-1",
+      "matched_terms": ["solid electrolyte", "sulfide"],
+      "ipc": ["H01M10/0562"],
+      "relevance_rationale": "Demonstrates an explicit family link plus a publication number.",
+      "source": {
+        "name": "synthetic-demo-register",
+        "version": "2026.01",
+        "query_date": "2026-01-15",
+        "authorization_tier": "green"
+      },
+      "locator": "https://demo.invalid/records/DEMO-1",
+      "legal_status": {
+        "value": "active",
+        "source": "USPTO Patent Center (DEMO)",
+        "query_date": "2026-01-15"
+      }
+    },
+    {
+      "title": "Sulfide solid electrolyte composition (DEMO) continuation",
+      "publication_number": "US 2021/0654321 A1",
+      "application_number": "US 17/654,321",
+      "priority_number": "US 62/123,456",
+      "matched_terms": ["solid electrolyte", "sulfide"],
+      "ipc": ["H01M10/0562"],
+      "relevance_rationale": "Shares the priority document with the first demo record.",
+      "source": {
+        "name": "synthetic-demo-register",
+        "version": "2026.01",
+        "query_date": "2026-01-15",
+        "authorization_tier": "green"
+      },
+      "locator": "https://demo.invalid/records/DEMO-2"
+    },
+    {
+      "title": "Sulfide solid electrolyte composition (DEMO) unrelated keyword hit",
+      "publication_number": "US 2019/0111222 A1",
+      "priority_number": "US 62/999,999",
+      "matched_terms": ["solid electrolyte", "sulfide"],
+      "relevance_rationale": "Same keywords but a different priority document; must not merge into the first family.",
+      "source": {
+        "name": "synthetic-demo-register",
+        "version": "2026.01",
+        "query_date": "2026-01-15",
+        "authorization_tier": "green"
+      },
+      "locator": "https://demo.invalid/records/DEMO-3",
+      "claim_text": "A composition comprising a sulfide solid electrolyte.",
+      "claim_locator": "https://demo.invalid/records/DEMO-3/claims#1"
+    },
+    {
+      "title": "Sulfide solid electrolyte review (DEMO)",
+      "publication_number": "US 2018/0999888 A1",
+      "source": {
+        "name": "synthetic-paywalled-register",
+        "version": "2026.01",
+        "query_date": "2026-01-15",
+        "paywalled": true
+      },
+      "locator": "https://restricted.invalid/records/DEMO-4",
+      "relevance_rationale": "Restricted-source record used to demonstrate capability degradation.",
+      "legal_status": {
+        "value": "granted",
+        "source": "PatentGuru",
+        "query_date": "2024-06-01"
+      }
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "schema_version": "patent-search-skill/1.0",
+  "note": "Canonical identifier fields, aliases accepted by scripts/common.py, and the normalization rule applied. Normalized values are comparison keys, not official register values; the raw string is always preserved.",
+  "identifier_fields": {
+    "publication_number": {
+      "meaning": "Application laid-open / publication number (e.g. US 2020/0123456 A1, WO 2020/123456 A1, EP 3 123 456 A1).",
+      "distinct_from": "grant_number and application_number; never substitute one for another.",
+      "normalization": "Preserve country prefix and trailing kind code; strip spaces, commas, slashes and hyphens from the digit body; uppercase; concatenate country+digits+kind.",
+      "examples": [
+        {"raw": "US 2020/0123456 A1", "normalized": "US20200123456A1"},
+        {"raw": "WO 2020/123456 A1", "normalized": "WO2020123456A1"},
+        {"raw": "EP 3 123 456 A1", "normalized": "EP3123456A1"}
+      ]
+    },
+    "application_number": {
+      "meaning": "Filing / serial number assigned by the office (e.g. US 15/123,456).",
+      "distinct_from": "publication and grant numbers; a filing number does not prove publication or grant.",
+      "normalization": "Same rule; no kind code is added when the raw value has none.",
+      "examples": [
+        {"raw": "US 15/123,456", "normalized": "US15123456"},
+        {"raw": "US 62/123,456", "normalized": "US62123456"}
+      ]
+    },
+    "grant_number": {
+      "meaning": "Granted-patent number (e.g. US 10,123,456 B2).",
+      "distinct_from": "publication number; a B-series number must not be reported as a laid-open publication.",
+      "normalization": "Same rule; trailing B-kind code retained.",
+      "examples": [
+        {"raw": "US 10,123,456 B2", "normalized": "US10123456B2"}
+      ]
+    },
+    "priority_number": {
+      "meaning": "Priority document number used for family grouping.",
+      "distinct_from": "filing date or publication date; priority number equality is identifier equality, not a date comparison.",
+      "normalization": "Same rule; the trailing kind code is excluded when forming a family key.",
+      "examples": [
+        {"raw": "US 62/123,456", "normalized": "US62123456"}
+      ]
+    }
+  },
+  "aliases": {
+    "pub_number": "publication_number",
+    "publication_no": "publication_number",
+    "app_number": "application_number",
+    "application_no": "application_number",
+    "serial_number": "application_number",
+    "patent_number": "grant_number",
+    "grant_no": "grant_number",
+    "priority_no": "priority_number"
+  },
+  "confidence": {
+    "high": "parsed with a code/kind code and a digit length inside the expected range",
+    "medium": "parsed but the document kind is not determinable from the field or kind code",
+    "low": "parsed but a flag was raised (no digits, or digit length outside the expected range)"
+  },
+  "prohibited": [
+    "Do not derive a grant number from a publication number or vice versa.",
+    "Do not treat a priority number as a filing date.",
+    "Do not drop the raw string; a mismatch must remain auditable."
+  ]
+}

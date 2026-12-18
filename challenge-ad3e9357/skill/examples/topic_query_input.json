@@ -1,0 +1,40 @@
+{
+  "case_id": "SYNTHETIC-TOPICQRY-0001",
+  "output_contract": ["case_id", "candidates", "evidence", "query_trace", "query_plan", "status"],
+  "queries": [
+    {
+      "query_id": "Q1",
+      "string": "US 2020/0123456",
+      "date": "2026-12-02",
+      "source": "uspto-patent-center"
+    },
+    {
+      "query_id": "Q2",
+      "keywords": ["perovskite", "solar cell"],
+      "ipc": ["H01L31/0256"],
+      "date": "2026-12-02",
+      "source": "espacenet"
+    }
+  ],
+  "candidates": [
+    {
+      "document_type": "patent",
+      "publication_number": "US 2020/0123456 A1",
+      "priority_number": "US 62/123,456",
+      "ipc": ["H01L31/0256"],
+      "matched_terms": ["perovskite", "solar cell"],
+      "source": {"name": "uspto-patent-center", "authorization_tier": "green", "query_date": "2026-12-02"},
+      "locator": "https://registry.demo/US20200123456"
+    },
+    {
+      "document_type": "technical_literature",
+      "title": "Operational stability of halide perovskite photovoltaics",
+      "doi": "10.1000/topicqry.2026.01",
+      "venue": "Open Energy Materials",
+      "year": 2026,
+      "matched_terms": ["perovskite", "stability"],
+      "source": {"name": "open-journal", "authorization_tier": "green", "query_date": "2026-12-02"},
+      "locator": "https://doi.org/10.1000/topicqry.2026.01"
+    }
+  ]
+}
