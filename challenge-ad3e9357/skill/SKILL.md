@@ -80,6 +80,17 @@ default) contains:
   surfaced that row and by what evidence (identifier match, lane, or
   term/classification overlap), making "retrieval intent vs result"
   correspondence auditable;
+- **gain_evidence** — mechanical validation evidence computed on every run:
+  7 checks (6 domain + 1 structural) in normal mode vs 1 structural check in
+  degraded mode (6 domain checks ablated), plus 6 pollution counterexamples
+  (tampered normalized number, ghost family, ungrounded legal status, claims
+  without locator, restricted-claim leak, broken query route) each checked to
+  be caught by normal mode and missed by degraded mode; `efficiency` records
+  deterministic script-level counts (`offline_only: true`, zero model/network
+  calls; wall-clock timings are intentionally omitted so repeated runs stay
+  byte-identical). Honest boundary: this is a local validation-layer
+  comparison, not a platform base-Agent vs Skill A/B run
+  (`references/gain_evidence.md`);
 - **status** — `complete` / `partial` / `empty` / `blocked`, plus
   `permission_denied` and `needs_review` id lists;
 - **uncertainty**, **limits**, **change_log**, **family_diagnostics**,
@@ -165,7 +176,12 @@ python3 scripts/render_preview.py --input result.json --outdir run/output
 ```
 
 Standard-library Python 3.8+ only; no installation, network call or credential
-is required by the scripts themselves. See `examples/README.md` for the minimal
+is required by the scripts themselves. `run_pipeline.py` (and the
+`build_result.py` CLI) automatically attaches `gain_evidence` and `efficiency`
+to the result, including the normal-vs-degraded check delta and the 6 pollution
+counterexamples; `scripts/gain_probe.py` can re-run the probe standalone
+(`--emit-into` rewrites the result, `--ablate all` reports the degraded view;
+see `references/gain_evidence.md`). See `examples/README.md` for the minimal
 end-to-end example and `examples/minimal_output.json` for its actual output
 (illustrative, not a case answer).
 
@@ -213,7 +229,14 @@ end-to-end example and `examples/minimal_output.json` for its actual output
    the evidence string and a bounded-scope human-review note. Rules:
    `references/family_rules.md`.
 5. **Legal status without overclaiming.** Status is `unknown` unless an
-   identified official register supplies a value *and* a query date. Secondary
+   identified official register supplies a value *and* a query date. For
+   normalized `status_observations`, asserting a current official status is
+   fail-closed: it requires `official_register_allowed: true` in the case
+   scope, a source `kind` of `official_register`, `verified_current: true`, a
+   normalized `document_id` and non-WO `jurisdiction` matching the record's
+   document number/office, `observed_on == as_of` and an ISO `effective_on`
+   not after `as_of`; otherwise the value is kept as `unverified` with the
+   failed condition in `reason` and every observation preserved. Secondary
    aggregator or re-posted values are retained but labelled
    `secondary_unverified` and are never asserted as fact. A possible lag between
    query date and publication is recorded.
@@ -264,6 +287,18 @@ end-to-end example and `examples/minimal_output.json` for its actual output
 9. **Honest status.** Empty, conflicting, missing-metadata and permission cases
    become explicit statuses or uncertainty entries; nothing is back-filled and
    no record is fabricated.
+10. **Mechanical gain probe.** `run_pipeline.py` automatically runs
+    `scripts/gain_probe.py` on the produced result and attaches `gain_evidence`
+    + `efficiency` before writing `result.json`. The probe validates the result
+    with 6 domain checks + 1 structural contract check in normal mode, then
+    ablates the 6 domain checks in degraded mode (delta 6 applied checks) and
+    injects 6 synthetic pollution copies (tampered normalized number, ghost
+    family, ungrounded legal status, claim without locator, restricted-claim
+    leak, broken query route) to verify normal mode catches each corruption
+    while degraded mode misses it. The report is deterministic in check counts
+    and states its own boundary: it is a local validation-layer comparison, not
+    a platform base-Agent vs Skill A/B result. Rules and output schema:
+    `references/gain_evidence.md`.
 
 ## Exceptions
 
@@ -313,6 +348,11 @@ a number query and a topic query are classified into different kinds, the topic
 query gets an explainable `(term OR term) AND (ipc/cpc)` expression, and each
 candidate is routed back to the query that explains it (identifier match /
 term-classification overlap / lane);
+the mechanical gain probe attaches `gain_evidence` + `efficiency` to every
+pipeline result, applies 7 checks (6 domain + 1 structural) with 0 violations on
+the clean result, reports 1 applied check in degraded mode (6 domain checks
+ablated), catches all 6 pollution counterexamples in normal mode while degraded
+mode misses all 6, and records offline-only counters;
 package file-count/size/symlink limits hold; every `scripts/`, `references/`,
 `examples/` path referenced here exists.
 Exit code is non-zero on any failure.
@@ -324,7 +364,8 @@ Exit code is non-zero on any failure.
 - Observed family links are not exhaustive and do not establish equal claim
   scope.
 - Current official legal status is `unknown` unless an official-register
-  observation is provided; the Skill does not guess it.
+  observation is provided and passes the authorization/kind/verification/date/
+  document/jurisdiction checks; the Skill does not guess it.
 - A WO merged-OCR boundary, if present in the material, is preserved and not
   silently cleaned or "corrected".
 - The offline scripts build the structured result from supplied records and from
@@ -336,6 +377,10 @@ Exit code is non-zero on any failure.
   records; forward/backward citation coverage is not exhaustive and no external
   citation graph is queried. `risk_grade` flags review priority from recorded
   evidence and is not a relevance, validity or legal conclusion.
+- `gain_evidence` is a local validation-layer normal-vs-degraded check and
+  pollution-counterexample report, not a platform base-Agent vs Skill A/B
+  comparison; official gain is determined only by the platform's own
+  paired evaluation.
 
 ## Coverage accounting
 The result includes `coverage.lane_counts`, `query_count`, `missing_lanes`, and `query_provenance_missing`. These fields make a silent patent-only or paper-only retrieval visible and identify query rows missing source, date, or searched fields. Missing lanes and provenance are reported as uncertainty and are never filled with fabricated records.

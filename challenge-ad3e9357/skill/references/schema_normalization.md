@@ -65,12 +65,27 @@ merges records.
 `status_observations` (with `value`, `source_id`, `locator`, `observed_on`,
 `effective_on`, `jurisdiction`, `verified_current`, `document_id`) are all
 retained as observations. Multiple distinct values become `conflict`.
-Assertion as current fact requires an official register source, a date and
-`verified_current` not false, and respects a case-level
-`official_register_allowed: false` by refusing to assert. Secondary aggregators
-remain `secondary_unverified`; otherwise the status is `unknown` with a reason.
-`legal_status`/`legalStatus`/`status` objects also accept `status`/`current`
-value aliases and `observed_on`/`observed_at`/`date` date aliases.
+Asserting an observation as current fact is fail-closed and requires every
+condition at once:
+
+- case-level `official_register_allowed: true` (missing or `false` refuses);
+- the resolved source `kind` is exactly `official_register` (a
+  `provided_record` source never becomes an official-register assertion);
+- `verified_current` is strictly `true`;
+- the record `document_number` normalizes to a document id with a kind code
+  and a country office that is not `WO`, and the observation's normalized
+  `document_id` and `jurisdiction` match that record document and office;
+- `observed_on` equals the case `as_of` (a strict `YYYY-MM-DD` date) and
+  `effective_on` is a valid ISO date not after `as_of`.
+
+When accepted observations carry different values or `effective_on` dates the
+result is `conflict`; otherwise the first accepted row is returned with
+`evidence_tier: official_register` and `effective_on`. Secondary aggregators
+remain `secondary_unverified`; failed observations stay `unverified` with an
+explicit per-condition `reason` and the full `observations` list retained.
+Legacy `legal_status`/`legalStatus`/`status` objects still accept
+`status`/`current` value aliases and `observed_on`/`observed_at`/`date` date
+aliases on the separate legacy path.
 
 ## Claims
 

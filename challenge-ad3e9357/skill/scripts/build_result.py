@@ -1521,8 +1521,17 @@ def main(argv=None):
     parser.add_argument("--measured-at", default=None)
     args = parser.parse_args(argv)
 
+    from gain_probe import attach_gain_evidence
+
     payload = load_json(args.input)
     result = build_result(payload, measured_at=args.measured_at)
+    try:
+        attach_gain_evidence(result)
+    except Exception as exc:
+        note = "gain probe failed: %s" % exc
+        result["uncertainty"] = sorted(
+            set(list(result.get("uncertainty") or []) + [note])
+        )
     dump_json(result, args.output)
     if args.csv:
         write_csv(result, args.csv)

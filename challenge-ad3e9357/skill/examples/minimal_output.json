@@ -3,7 +3,7 @@
   "case_id": "SYNTHETIC-DEMO-0001",
   "case_id_status": "provided",
   "generated_at": "2026-01-15T00:00:00Z",
-  "records_path": "candidates",
+  "records_path": "records",
   "status": {
     "state": "partial",
     "reason": "structured retrieval and evidence matrix produced for the supplied corpus; current official legal status remains unknown in the frozen scope and the observed family links are not exhaustive",
@@ -29,6 +29,7 @@
   "candidates": [
     {
       "candidate_id": "C0001",
+      "record_id": "C0001",
       "record_locator": "records[0]",
       "identifiers": {
         "publication_number": {
@@ -62,8 +63,27 @@
           "flags": []
         }
       },
+      "title": "Sulfide solid electrolyte composition (DEMO)",
+      "abstract": null,
+      "applicant": null,
+      "classifications": [
+        "H01M10/0562"
+      ],
+      "doi": null,
+      "year": null,
+      "venue": null,
+      "version": null,
+      "priorities": [],
+      "related_applications": [],
+      "evidence": {
+        "source_id": null,
+        "locator": "https://demo.invalid/records/DEMO-1"
+      },
+      "attached_file_evidence": [],
       "source": {
+        "source_id": null,
         "library": "synthetic-demo-register",
+        "kind": null,
         "version": "2026.01",
         "query_date": "2026-01-15",
         "locator": "https://demo.invalid/records/DEMO-1",
@@ -90,14 +110,27 @@
         "rationale": "Demonstrates an explicit family link plus a publication number.",
         "matched_terms": [
           "solid electrolyte",
-          "sulfide"
+          "sulfide",
+          "solid",
+          "electrolyte"
         ],
         "classification": [
           "H01M10/0562"
         ],
         "citation_context": null,
         "citation_context_status": "missing",
-        "screening_basis": "observable case evidence only; no generated similarity score"
+        "screening_basis": "observable case evidence only; no generated similarity score",
+        "query_hits": [
+          {
+            "query_id": "Q001",
+            "terms": [
+              "solid",
+              "electrolyte",
+              "sulfide"
+            ],
+            "classification": []
+          }
+        ]
       },
       "document_lane": {
         "value": "patent",
@@ -148,11 +181,12 @@
         "Q001"
       ],
       "query_match_basis": [
-        "lane-only:Q001"
+        "term-overlap:Q001"
       ]
     },
     {
       "candidate_id": "C0002",
+      "record_id": "C0002",
       "record_locator": "records[1]",
       "identifiers": {
         "publication_number": {
@@ -186,8 +220,27 @@
           "flags": []
         }
       },
+      "title": "Sulfide solid electrolyte composition (DEMO) continuation",
+      "abstract": null,
+      "applicant": null,
+      "classifications": [
+        "H01M10/0562"
+      ],
+      "doi": null,
+      "year": null,
+      "venue": null,
+      "version": null,
+      "priorities": [],
+      "related_applications": [],
+      "evidence": {
+        "source_id": null,
+        "locator": "https://demo.invalid/records/DEMO-2"
+      },
+      "attached_file_evidence": [],
       "source": {
+        "source_id": null,
         "library": "synthetic-demo-register",
+        "kind": null,
         "version": "2026.01",
         "query_date": "2026-01-15",
         "locator": "https://demo.invalid/records/DEMO-2",
@@ -214,14 +267,27 @@
         "rationale": "Shares the priority document with the first demo record.",
         "matched_terms": [
           "solid electrolyte",
-          "sulfide"
+          "sulfide",
+          "solid",
+          "electrolyte"
         ],
         "classification": [
           "H01M10/0562"
         ],
         "citation_context": null,
         "citation_context_status": "missing",
-        "screening_basis": "observable case evidence only; no generated similarity score"
+        "screening_basis": "observable case evidence only; no generated similarity score",
+        "query_hits": [
+          {
+            "query_id": "Q001",
+            "terms": [
+              "solid",
+              "electrolyte",
+              "sulfide"
+            ],
+            "classification": []
+          }
+        ]
       },
       "document_lane": {
         "value": "patent",
@@ -282,11 +348,12 @@
         "Q001"
       ],
       "query_match_basis": [
-        "lane-only:Q001"
+        "term-overlap:Q001"
       ]
     },
     {
       "candidate_id": "C0003",
+      "record_id": "C0003",
       "record_locator": "records[2]",
       "identifiers": {
         "publication_number": {
@@ -310,8 +377,25 @@
           "flags": []
         }
       },
+      "title": "Sulfide solid electrolyte composition (DEMO) unrelated keyword hit",
+      "abstract": null,
+      "applicant": null,
+      "classifications": [],
+      "doi": null,
+      "year": null,
+      "venue": null,
+      "version": null,
+      "priorities": [],
+      "related_applications": [],
+      "evidence": {
+        "source_id": null,
+        "locator": "https://demo.invalid/records/DEMO-3"
+      },
+      "attached_file_evidence": [],
       "source": {
+        "source_id": null,
         "library": "synthetic-demo-register",
+        "kind": null,
         "version": "2026.01",
         "query_date": "2026-01-15",
         "locator": "https://demo.invalid/records/DEMO-3",
@@ -338,12 +422,25 @@
         "rationale": "Same keywords but a different priority document; must not merge into the first family.",
         "matched_terms": [
           "solid electrolyte",
-          "sulfide"
+          "sulfide",
+          "solid",
+          "electrolyte"
         ],
         "classification": [],
         "citation_context": null,
         "citation_context_status": "missing",
-        "screening_basis": "observable case evidence only; no generated similarity score"
+        "screening_basis": "observable case evidence only; no generated similarity score",
+        "query_hits": [
+          {
+            "query_id": "Q001",
+            "terms": [
+              "solid",
+              "electrolyte",
+              "sulfide"
+            ],
+            "classification": []
+          }
+        ]
       },
       "document_lane": {
         "value": "patent",
@@ -425,11 +522,12 @@
         "Q001"
       ],
       "query_match_basis": [
-        "lane-only:Q001"
+        "term-overlap:Q001"
       ]
     },
     {
       "candidate_id": "C0004",
+      "record_id": "C0004",
       "record_locator": "records[3]",
       "identifiers": {
         "publication_number": {
@@ -443,8 +541,25 @@
           "flags": []
         }
       },
+      "title": null,
+      "abstract": null,
+      "applicant": null,
+      "classifications": [],
+      "doi": null,
+      "year": null,
+      "venue": null,
+      "version": null,
+      "priorities": [],
+      "related_applications": [],
+      "evidence": {
+        "source_id": null,
+        "locator": "https://restricted.invalid/records/DEMO-4"
+      },
+      "attached_file_evidence": [],
       "source": {
+        "source_id": null,
         "library": "synthetic-paywalled-register",
+        "kind": null,
         "version": "2026.01",
         "query_date": "2026-01-15",
         "locator": "https://restricted.invalid/records/DEMO-4",
@@ -469,11 +584,26 @@
       },
       "relevance": {
         "rationale": "Restricted-source record used to demonstrate capability degradation.",
-        "matched_terms": [],
+        "matched_terms": [
+          "solid",
+          "electrolyte",
+          "sulfide"
+        ],
         "classification": [],
         "citation_context": null,
         "citation_context_status": "missing",
-        "screening_basis": "observable case evidence only; no generated similarity score"
+        "screening_basis": "observable case evidence only; no generated similarity score",
+        "query_hits": [
+          {
+            "query_id": "Q001",
+            "terms": [
+              "solid",
+              "electrolyte",
+              "sulfide"
+            ],
+            "classification": []
+          }
+        ]
       },
       "document_lane": {
         "value": "patent",
@@ -552,7 +682,718 @@
         "Q001"
       ],
       "query_match_basis": [
-        "lane-only:Q001"
+        "term-overlap:Q001"
+      ]
+    }
+  ],
+  "patent_records": [
+    {
+      "candidate_id": "C0001",
+      "record_id": "C0001",
+      "record_locator": "records[0]",
+      "identifiers": {
+        "publication_number": {
+          "raw": "US 2020/0123456 A1",
+          "normalized": "US20200123456A1",
+          "kind": "publication",
+          "kind_code": "A1",
+          "country": "US",
+          "rule": "country_prefix=US; kind_code=A1; strip_separators_from_digits",
+          "confidence": "high",
+          "flags": []
+        },
+        "application_number": {
+          "raw": "US 16/123,456",
+          "normalized": "US16123456",
+          "kind": "application",
+          "kind_code": null,
+          "country": "US",
+          "rule": "country_prefix=US; strip_separators_from_digits",
+          "confidence": "high",
+          "flags": []
+        },
+        "priority_number": {
+          "raw": "US 62/123,456",
+          "normalized": "US62123456",
+          "kind": "priority",
+          "kind_code": null,
+          "country": "US",
+          "rule": "country_prefix=US; strip_separators_from_digits",
+          "confidence": "high",
+          "flags": []
+        }
+      },
+      "title": "Sulfide solid electrolyte composition (DEMO)",
+      "abstract": null,
+      "applicant": null,
+      "classifications": [
+        "H01M10/0562"
+      ],
+      "doi": null,
+      "year": null,
+      "venue": null,
+      "version": null,
+      "priorities": [],
+      "related_applications": [],
+      "evidence": {
+        "source_id": null,
+        "locator": "https://demo.invalid/records/DEMO-1"
+      },
+      "attached_file_evidence": [],
+      "source": {
+        "source_id": null,
+        "library": "synthetic-demo-register",
+        "kind": null,
+        "version": "2026.01",
+        "query_date": "2026-01-15",
+        "locator": "https://demo.invalid/records/DEMO-1",
+        "authorization_tier": "green",
+        "authorization_label": "authorized-open",
+        "tier_reason": "declared in case payload",
+        "can_display": true,
+        "fallback": "none-needed"
+      },
+      "query": {
+        "query_id": "Q001",
+        "string": "(solid electrolyte OR sulfide electrolyte) AND (H01M10/0562)",
+        "fields": [
+          "title",
+          "abstract",
+          "claims",
+          "cpc"
+        ],
+        "sort": "relevance",
+        "date": "2026-01-15",
+        "source": "synthetic-demo-register"
+      },
+      "relevance": {
+        "rationale": "Demonstrates an explicit family link plus a publication number.",
+        "matched_terms": [
+          "solid electrolyte",
+          "sulfide",
+          "solid",
+          "electrolyte"
+        ],
+        "classification": [
+          "H01M10/0562"
+        ],
+        "citation_context": null,
+        "citation_context_status": "missing",
+        "screening_basis": "observable case evidence only; no generated similarity score",
+        "query_hits": [
+          {
+            "query_id": "Q001",
+            "terms": [
+              "solid",
+              "electrolyte",
+              "sulfide"
+            ],
+            "classification": []
+          }
+        ]
+      },
+      "document_lane": {
+        "value": "patent",
+        "basis": "patent identifier metadata"
+      },
+      "family": {
+        "family_id": "L-DOCDBDEMO1",
+        "family_scope": "observed_link",
+        "family_evidence": [
+          "explicit family_id from case payload: DOCDB-DEMO-1"
+        ],
+        "members_observed": 1,
+        "family_confidence": "medium",
+        "scope_unknown": false,
+        "human_review": "optional"
+      },
+      "legal_status": {
+        "value": "active",
+        "source": "USPTO Patent Center (DEMO)",
+        "query_date": "2026-01-15",
+        "evidence_tier": "official_register",
+        "lag_flag": "possible_lag_between_query_date_and_publication",
+        "can_assert_as_fact": true,
+        "reason": "observed on an identified official register with a query date"
+      },
+      "claim_scope": {
+        "as_reported": null,
+        "source_locator": null,
+        "versions": [],
+        "version_count": 0,
+        "overreach_flag": false,
+        "reason": "no claim text in the supplied record"
+      },
+      "risk_grade": "low",
+      "risk_factors": [],
+      "human_review_recommended": false,
+      "review_actions": [],
+      "citation_relations": [],
+      "screening": {
+        "decision": "include",
+        "reasons": [
+          "source tier is authorized-open"
+        ]
+      },
+      "status": "included",
+      "uncertainty": [],
+      "matched_queries": [
+        "Q001"
+      ],
+      "query_match_basis": [
+        "term-overlap:Q001"
+      ]
+    },
+    {
+      "candidate_id": "C0002",
+      "record_id": "C0002",
+      "record_locator": "records[1]",
+      "identifiers": {
+        "publication_number": {
+          "raw": "US 2021/0654321 A1",
+          "normalized": "US20210654321A1",
+          "kind": "publication",
+          "kind_code": "A1",
+          "country": "US",
+          "rule": "country_prefix=US; kind_code=A1; strip_separators_from_digits",
+          "confidence": "high",
+          "flags": []
+        },
+        "application_number": {
+          "raw": "US 17/654,321",
+          "normalized": "US17654321",
+          "kind": "application",
+          "kind_code": null,
+          "country": "US",
+          "rule": "country_prefix=US; strip_separators_from_digits",
+          "confidence": "high",
+          "flags": []
+        },
+        "priority_number": {
+          "raw": "US 62/123,456",
+          "normalized": "US62123456",
+          "kind": "priority",
+          "kind_code": null,
+          "country": "US",
+          "rule": "country_prefix=US; strip_separators_from_digits",
+          "confidence": "high",
+          "flags": []
+        }
+      },
+      "title": "Sulfide solid electrolyte composition (DEMO) continuation",
+      "abstract": null,
+      "applicant": null,
+      "classifications": [
+        "H01M10/0562"
+      ],
+      "doi": null,
+      "year": null,
+      "venue": null,
+      "version": null,
+      "priorities": [],
+      "related_applications": [],
+      "evidence": {
+        "source_id": null,
+        "locator": "https://demo.invalid/records/DEMO-2"
+      },
+      "attached_file_evidence": [],
+      "source": {
+        "source_id": null,
+        "library": "synthetic-demo-register",
+        "kind": null,
+        "version": "2026.01",
+        "query_date": "2026-01-15",
+        "locator": "https://demo.invalid/records/DEMO-2",
+        "authorization_tier": "green",
+        "authorization_label": "authorized-open",
+        "tier_reason": "declared in case payload",
+        "can_display": true,
+        "fallback": "none-needed"
+      },
+      "query": {
+        "query_id": "Q001",
+        "string": "(solid electrolyte OR sulfide electrolyte) AND (H01M10/0562)",
+        "fields": [
+          "title",
+          "abstract",
+          "claims",
+          "cpc"
+        ],
+        "sort": "relevance",
+        "date": "2026-01-15",
+        "source": "synthetic-demo-register"
+      },
+      "relevance": {
+        "rationale": "Shares the priority document with the first demo record.",
+        "matched_terms": [
+          "solid electrolyte",
+          "sulfide",
+          "solid",
+          "electrolyte"
+        ],
+        "classification": [
+          "H01M10/0562"
+        ],
+        "citation_context": null,
+        "citation_context_status": "missing",
+        "screening_basis": "observable case evidence only; no generated similarity score",
+        "query_hits": [
+          {
+            "query_id": "Q001",
+            "terms": [
+              "solid",
+              "electrolyte",
+              "sulfide"
+            ],
+            "classification": []
+          }
+        ]
+      },
+      "document_lane": {
+        "value": "patent",
+        "basis": "patent identifier metadata"
+      },
+      "family": {
+        "family_id": "F-US62123456",
+        "family_scope": "simple_family",
+        "family_evidence": [
+          "shared priority document: US62123456"
+        ],
+        "members_observed": 2,
+        "family_confidence": "medium",
+        "scope_unknown": false,
+        "human_review": "recommended: observed links are not an exhaustive family and do not prove equal claim scope"
+      },
+      "legal_status": {
+        "value": "unknown",
+        "source": null,
+        "query_date": null,
+        "evidence_tier": "none",
+        "lag_flag": "unknown",
+        "can_assert_as_fact": false,
+        "reason": "no official-register observation supplied with the case"
+      },
+      "claim_scope": {
+        "as_reported": null,
+        "source_locator": null,
+        "versions": [],
+        "version_count": 0,
+        "overreach_flag": false,
+        "reason": "no claim text in the supplied record"
+      },
+      "risk_grade": "low",
+      "risk_factors": [
+        {
+          "code": "legal_status_not_confirmed",
+          "severity": "low",
+          "detail": "official legal status is not confirmed in the supplied evidence"
+        }
+      ],
+      "human_review_recommended": false,
+      "review_actions": [
+        "confirm current legal status on the official register (not asserted here)"
+      ],
+      "citation_relations": [],
+      "screening": {
+        "decision": "include",
+        "reasons": [
+          "source tier is authorized-open"
+        ]
+      },
+      "status": "included",
+      "uncertainty": [
+        "legal status is not asserted as fact: no official-register observation supplied with the case"
+      ],
+      "matched_queries": [
+        "Q001"
+      ],
+      "query_match_basis": [
+        "term-overlap:Q001"
+      ]
+    },
+    {
+      "candidate_id": "C0003",
+      "record_id": "C0003",
+      "record_locator": "records[2]",
+      "identifiers": {
+        "publication_number": {
+          "raw": "US 2019/0111222 A1",
+          "normalized": "US20190111222A1",
+          "kind": "publication",
+          "kind_code": "A1",
+          "country": "US",
+          "rule": "country_prefix=US; kind_code=A1; strip_separators_from_digits",
+          "confidence": "high",
+          "flags": []
+        },
+        "priority_number": {
+          "raw": "US 62/999,999",
+          "normalized": "US62999999",
+          "kind": "priority",
+          "kind_code": null,
+          "country": "US",
+          "rule": "country_prefix=US; strip_separators_from_digits",
+          "confidence": "high",
+          "flags": []
+        }
+      },
+      "title": "Sulfide solid electrolyte composition (DEMO) unrelated keyword hit",
+      "abstract": null,
+      "applicant": null,
+      "classifications": [],
+      "doi": null,
+      "year": null,
+      "venue": null,
+      "version": null,
+      "priorities": [],
+      "related_applications": [],
+      "evidence": {
+        "source_id": null,
+        "locator": "https://demo.invalid/records/DEMO-3"
+      },
+      "attached_file_evidence": [],
+      "source": {
+        "source_id": null,
+        "library": "synthetic-demo-register",
+        "kind": null,
+        "version": "2026.01",
+        "query_date": "2026-01-15",
+        "locator": "https://demo.invalid/records/DEMO-3",
+        "authorization_tier": "green",
+        "authorization_label": "authorized-open",
+        "tier_reason": "declared in case payload",
+        "can_display": true,
+        "fallback": "none-needed"
+      },
+      "query": {
+        "query_id": "Q001",
+        "string": "(solid electrolyte OR sulfide electrolyte) AND (H01M10/0562)",
+        "fields": [
+          "title",
+          "abstract",
+          "claims",
+          "cpc"
+        ],
+        "sort": "relevance",
+        "date": "2026-01-15",
+        "source": "synthetic-demo-register"
+      },
+      "relevance": {
+        "rationale": "Same keywords but a different priority document; must not merge into the first family.",
+        "matched_terms": [
+          "solid electrolyte",
+          "sulfide",
+          "solid",
+          "electrolyte"
+        ],
+        "classification": [],
+        "citation_context": null,
+        "citation_context_status": "missing",
+        "screening_basis": "observable case evidence only; no generated similarity score",
+        "query_hits": [
+          {
+            "query_id": "Q001",
+            "terms": [
+              "solid",
+              "electrolyte",
+              "sulfide"
+            ],
+            "classification": []
+          }
+        ]
+      },
+      "document_lane": {
+        "value": "patent",
+        "basis": "patent identifier metadata"
+      },
+      "family": {
+        "family_id": "F-US62999999",
+        "family_scope": "unknown",
+        "family_evidence": [
+          "unique priority document in the supplied corpus: US62999999",
+          "no other member observed; family scope not established"
+        ],
+        "members_observed": 1,
+        "family_confidence": "low",
+        "scope_unknown": true,
+        "human_review": "required: only one record carries this priority; a family cannot be grounded in the supplied source"
+      },
+      "legal_status": {
+        "value": "unknown",
+        "source": null,
+        "query_date": null,
+        "evidence_tier": "none",
+        "lag_flag": "unknown",
+        "can_assert_as_fact": false,
+        "reason": "no official-register observation supplied with the case"
+      },
+      "claim_scope": {
+        "as_reported": "A composition comprising a sulfide solid electrolyte.",
+        "source_locator": "https://demo.invalid/records/DEMO-3/claims#1",
+        "versions": [
+          {
+            "version": null,
+            "claim_number": null,
+            "text": "A composition comprising a sulfide solid electrolyte.",
+            "source_locator": "https://demo.invalid/records/DEMO-3/claims#1",
+            "location_present": true,
+            "overreach_flag": false
+          }
+        ],
+        "version_count": 1,
+        "distinct_versions": [
+          "(none)"
+        ],
+        "without_location_count": 0,
+        "overreach_flag": false,
+        "reason": "claim versions retained with their source locators; no scope interpretation is made"
+      },
+      "risk_grade": "medium",
+      "risk_factors": [
+        {
+          "code": "legal_status_not_confirmed",
+          "severity": "low",
+          "detail": "official legal status is not confirmed in the supplied evidence"
+        },
+        {
+          "code": "family_scope_unknown",
+          "severity": "medium",
+          "detail": "family membership is not resolved beyond observed links; verify on official register"
+        }
+      ],
+      "human_review_recommended": true,
+      "review_actions": [
+        "confirm current legal status on the official register (not asserted here)",
+        "verify family membership and equal-scope assumptions on the official register"
+      ],
+      "citation_relations": [],
+      "screening": {
+        "decision": "include",
+        "reasons": [
+          "source tier is authorized-open"
+        ]
+      },
+      "status": "included",
+      "uncertainty": [
+        "family scope unresolved; human review required",
+        "legal status is not asserted as fact: no official-register observation supplied with the case"
+      ],
+      "matched_queries": [
+        "Q001"
+      ],
+      "query_match_basis": [
+        "term-overlap:Q001"
+      ]
+    },
+    {
+      "candidate_id": "C0004",
+      "record_id": "C0004",
+      "record_locator": "records[3]",
+      "identifiers": {
+        "publication_number": {
+          "raw": "US 2018/0999888 A1",
+          "normalized": "US20180999888A1",
+          "kind": "publication",
+          "kind_code": "A1",
+          "country": "US",
+          "rule": "country_prefix=US; kind_code=A1; strip_separators_from_digits",
+          "confidence": "high",
+          "flags": []
+        }
+      },
+      "title": null,
+      "abstract": null,
+      "applicant": null,
+      "classifications": [],
+      "doi": null,
+      "year": null,
+      "venue": null,
+      "version": null,
+      "priorities": [],
+      "related_applications": [],
+      "evidence": {
+        "source_id": null,
+        "locator": "https://restricted.invalid/records/DEMO-4"
+      },
+      "attached_file_evidence": [],
+      "source": {
+        "source_id": null,
+        "library": "synthetic-paywalled-register",
+        "kind": null,
+        "version": "2026.01",
+        "query_date": "2026-01-15",
+        "locator": "https://restricted.invalid/records/DEMO-4",
+        "authorization_tier": "red",
+        "authorization_label": "not-authorized",
+        "tier_reason": "declared restricted",
+        "can_display": false,
+        "fallback": "record permission_denied status; do not fetch or display"
+      },
+      "query": {
+        "query_id": "Q001",
+        "string": "(solid electrolyte OR sulfide electrolyte) AND (H01M10/0562)",
+        "fields": [
+          "title",
+          "abstract",
+          "claims",
+          "cpc"
+        ],
+        "sort": "relevance",
+        "date": "2026-01-15",
+        "source": "synthetic-demo-register"
+      },
+      "relevance": {
+        "rationale": "Restricted-source record used to demonstrate capability degradation.",
+        "matched_terms": [
+          "solid",
+          "electrolyte",
+          "sulfide"
+        ],
+        "classification": [],
+        "citation_context": null,
+        "citation_context_status": "missing",
+        "screening_basis": "observable case evidence only; no generated similarity score",
+        "query_hits": [
+          {
+            "query_id": "Q001",
+            "terms": [
+              "solid",
+              "electrolyte",
+              "sulfide"
+            ],
+            "classification": []
+          }
+        ]
+      },
+      "document_lane": {
+        "value": "patent",
+        "basis": "patent identifier metadata"
+      },
+      "family": {
+        "family_id": null,
+        "family_scope": "unknown",
+        "family_evidence": [
+          "no priority document or explicit family link in the supplied record"
+        ],
+        "members_observed": 0,
+        "family_confidence": "low",
+        "scope_unknown": true,
+        "human_review": "required: cannot ground a family relation in the supplied source"
+      },
+      "legal_status": {
+        "value": "granted",
+        "source": "PatentGuru",
+        "query_date": "2024-06-01",
+        "evidence_tier": "secondary_unverified",
+        "lag_flag": "unknown",
+        "can_assert_as_fact": false,
+        "reason": "secondary/aggregator source; not a register observation"
+      },
+      "claim_scope": {
+        "as_reported": null,
+        "source_locator": null,
+        "versions": [],
+        "version_count": 0,
+        "overreach_flag": false,
+        "reason": "no claim text in the supplied record"
+      },
+      "risk_grade": "high",
+      "risk_factors": [
+        {
+          "code": "source_permission_denied",
+          "severity": "high",
+          "detail": "record comes from a source without display authorization; not fetched or displayed"
+        },
+        {
+          "code": "legal_status_secondary_only",
+          "severity": "medium",
+          "detail": "legal status comes from a secondary source and is not assertable as fact"
+        },
+        {
+          "code": "source_authorization_denied",
+          "severity": "high",
+          "detail": "declared restricted"
+        },
+        {
+          "code": "family_scope_unknown",
+          "severity": "medium",
+          "detail": "family membership is not resolved beyond observed links; verify on official register"
+        }
+      ],
+      "human_review_recommended": true,
+      "review_actions": [
+        "do not fetch or display this source; confirm authorization before any use",
+        "confirm current legal status on the official register (not asserted here)",
+        "verify family membership and equal-scope assumptions on the official register"
+      ],
+      "citation_relations": [],
+      "screening": {
+        "decision": "excluded",
+        "reasons": [
+          "source is not authorized; not fetched or displayed"
+        ]
+      },
+      "status": "permission_denied",
+      "uncertainty": [
+        "family scope unresolved; human review required",
+        "legal status is not asserted as fact: secondary/aggregator source; not a register observation"
+      ],
+      "matched_queries": [
+        "Q001"
+      ],
+      "query_match_basis": [
+        "term-overlap:Q001"
+      ]
+    }
+  ],
+  "literature_records": [],
+  "sources": [
+    {
+      "id": null,
+      "source_id": null,
+      "name": "synthetic-demo-register",
+      "kind": null,
+      "tier": "green",
+      "authorization_tier": "green",
+      "version": "2026.01",
+      "query_date": "2026-01-15",
+      "retrieved_on": "2026-01-15",
+      "locator": "https://demo.invalid/records/DEMO-1",
+      "url": null,
+      "path": null,
+      "terms": null,
+      "retention": null,
+      "state": null,
+      "page_count": null,
+      "allowed_fields": null,
+      "field_scope": null,
+      "used_by_candidate_ids": [
+        "C0001",
+        "C0002",
+        "C0003"
+      ]
+    },
+    {
+      "id": null,
+      "source_id": null,
+      "name": null,
+      "kind": null,
+      "tier": "red",
+      "authorization_tier": "red",
+      "version": null,
+      "query_date": "2026-01-15",
+      "retrieved_on": "2026-01-15",
+      "locator": null,
+      "url": null,
+      "path": null,
+      "terms": null,
+      "retention": null,
+      "state": "blocked",
+      "page_count": null,
+      "allowed_fields": null,
+      "field_scope": null,
+      "used_by_candidate_ids": [
+        "C0004"
       ]
     }
   ],
@@ -564,21 +1405,31 @@
     },
     "query_lane_counts": {
       "patent": 1,
-      "technical_literature": 0,
+      "technical_literature": 1,
       "unknown": 0
     },
     "query_count": 1,
     "missing_lanes": [
       "technical_literature"
     ],
-    "missing_query_lanes": [
-      "technical_literature"
-    ],
+    "missing_query_lanes": [],
     "query_provenance_missing": [],
     "technical_literature_gap": [
       "no technical-literature record with DOI/venue or explicit non-patent type was supplied"
     ],
-    "coverage_basis": "result lanes and query lanes are counted only from explicit supplied metadata; absent lanes and incomplete query provenance are reported"
+    "coverage_basis": "result lanes and query lanes are counted only from explicit supplied metadata; absent lanes and incomplete query provenance are reported",
+    "patents_listed": 4,
+    "patents_reviewable": 4,
+    "literature_listed": 0,
+    "literature_reviewable": 0,
+    "omitted": [
+      {
+        "candidate_id": "C0004",
+        "record_id": "C0004",
+        "source_id": null,
+        "reason": "permission_denied"
+      }
+    ]
   },
   "evidence": [
     {
@@ -689,24 +1540,51 @@
       "classification_basis": [
         "boolean_expression"
       ],
-      "target_lane": "patent"
+      "expression": "(solid electrolyte OR solid OR electrolyte OR sulfide electrolyte OR sulfide)",
+      "target_lane": "patent",
+      "matched_candidate_ids": [
+        "C0001",
+        "C0002",
+        "C0003",
+        "C0004"
+      ],
+      "hit_count": 4
     }
   ],
   "query_plan": [
     {
       "query_id": "Q001",
       "kind": "topic",
-      "expression": null,
+      "expression": "(solid electrolyte OR solid OR electrolyte OR sulfide electrolyte OR sulfide)",
       "target_lane": "patent",
       "source": "synthetic-demo-register",
+      "source_version": null,
       "date": "2026-01-15",
       "basis": [
         "boolean_expression"
       ]
     }
   ],
+  "family": {
+    "scope": "finite_corpus_only",
+    "official_family_membership_verified": false,
+    "claim_scope_equivalence_verified": false,
+    "observed_connected_groups": [],
+    "edges": [],
+    "diagnostics": {
+      "explicit_link_groups": 1,
+      "observed_application_or_document_link_groups": 0,
+      "simple_family_groups": 2,
+      "extended_family_joins": 0,
+      "explicit_priority_conflicts": [],
+      "unresolved_records": 2,
+      "note": "Counts are over the supplied corpus only. The frozen scope states that observed links are not exhaustive families and not equal claim scope; members not present in the corpus are never invented."
+    },
+    "note": "Local components of observed links only; not an official family determination or equal claim scope."
+  },
   "family_diagnostics": {
     "explicit_link_groups": 1,
+    "observed_application_or_document_link_groups": 0,
     "simple_family_groups": 2,
     "extended_family_joins": 0,
     "explicit_priority_conflicts": [],
@@ -790,7 +1668,6 @@
     "family scope unresolved; human review required",
     "legal status is not asserted as fact: no official-register observation supplied with the case",
     "legal status is not asserted as fact: secondary/aggregator source; not a register observation",
-    "query lane not explicitly represented: technical_literature",
     "retrieval lane missing from supplied corpus: technical_literature"
   ],
   "change_log": [
@@ -806,6 +1683,36 @@
     "current official legal status is unknown unless an official-register observation is supplied",
     "the WO merged-OCR boundary, if present, is preserved and not silently cleaned"
   ],
+  "status_detail": {
+    "state": "partial",
+    "reason": "structured retrieval and evidence matrix produced for the supplied corpus; current official legal status remains unknown in the frozen scope and the observed family links are not exhaustive",
+    "completed": [
+      "identified candidate records from the supplied payload",
+      "normalized publication/application/grant/priority identifiers with raw values preserved",
+      "labelled family scope with deterministic, evidence-only rules",
+      "evaluated legal-status evidence without asserting unknown status as fact",
+      "produced a per-candidate evidence matrix",
+      "assigned deterministic evidence-derived risk grades and review actions",
+      "recorded citation relations only where explicitly reported by supplied records"
+    ],
+    "not_completed": [
+      "no new retrieval was performed against an external database by this offline builder",
+      "official legal status not confirmed (frozen scope declares it unknown)",
+      "family membership beyond the supplied corpus not resolved"
+    ],
+    "permission_denied": [
+      "C0004"
+    ],
+    "needs_review": []
+  },
+  "_output_contract_specs": {
+    "case_id": null,
+    "candidates": null,
+    "evidence": null,
+    "query_trace": null,
+    "status": null,
+    "uncertainty": null
+  },
   "_output_contract_fill": {
     "case_id": "native",
     "candidates": "native",
@@ -821,5 +1728,216 @@
     "query_trace",
     "status",
     "uncertainty"
-  ]
+  ],
+  "gain_evidence": {
+    "schema": "local-mechanical-gain-evidence/1",
+    "mode": "normal",
+    "checks": [
+      {
+        "id": "identifier_normalization_consistent",
+        "kind": "domain",
+        "description": "every stored normalized identifier is re-derivable from its raw value",
+        "applied": true,
+        "passed": true,
+        "violations": []
+      },
+      {
+        "id": "family_evidence_grounded",
+        "kind": "domain",
+        "description": "every family_id is grounded in evidence / normalized identifiers and member counts agree",
+        "applied": true,
+        "passed": true,
+        "violations": []
+      },
+      {
+        "id": "legal_status_grounded",
+        "kind": "domain",
+        "description": "legal status asserted as fact only from an official register with source and query date",
+        "applied": true,
+        "passed": true,
+        "violations": []
+      },
+      {
+        "id": "claims_source_located",
+        "kind": "domain",
+        "description": "claim text without a source locator is flagged as overreach; located versions stay located",
+        "applied": true,
+        "passed": true,
+        "violations": []
+      },
+      {
+        "id": "authorization_withheld",
+        "kind": "domain",
+        "description": "restricted sources withhold claim text and red sources leak no metadata",
+        "applied": true,
+        "passed": true,
+        "violations": []
+      },
+      {
+        "id": "query_routing_consistent",
+        "kind": "domain",
+        "description": "candidate matched_queries and query hit counts reference existing queries/candidates consistently",
+        "applied": true,
+        "passed": true,
+        "violations": []
+      },
+      {
+        "id": "contract_fields_present",
+        "kind": "structural",
+        "description": "case_id and every declared output_contract field exist on the result",
+        "applied": true,
+        "passed": true,
+        "violations": []
+      }
+    ],
+    "normal_summary": {
+      "checks_total": 7,
+      "checks_applied": 7,
+      "checks_passed": 7,
+      "checks_failed": 0,
+      "violations": 0,
+      "ablated_checks": []
+    },
+    "degraded_summary": {
+      "checks_total": 7,
+      "checks_applied": 1,
+      "checks_passed": 1,
+      "checks_failed": 0,
+      "violations": 0,
+      "ablated_checks": [
+        "identifier_normalization_consistent",
+        "family_evidence_grounded",
+        "legal_status_grounded",
+        "claims_source_located",
+        "authorization_withheld",
+        "query_routing_consistent"
+      ]
+    },
+    "delta_normal_minus_degraded": {
+      "checks_applied": 6,
+      "domain_checks_ablated": [
+        "authorization_withheld",
+        "claims_source_located",
+        "family_evidence_grounded",
+        "identifier_normalization_consistent",
+        "legal_status_grounded",
+        "query_routing_consistent"
+      ],
+      "pollution_missed_detection_delta": 6
+    },
+    "pollution_selftest": {
+      "injected": 6,
+      "caught_by_normal_mode": 6,
+      "missed_by_degraded_mode": 6,
+      "degraded_mode_detections": 0,
+      "missed_detection_delta": 6,
+      "all_caught": true,
+      "cases": [
+        {
+          "id": "tampered_norm_number",
+          "description": "stored normalized identifier tampered away from its raw value",
+          "target_check": "identifier_normalization_consistent",
+          "clean_violations": 0,
+          "polluted_violations": 1,
+          "normal_violation_delta": 1,
+          "degraded_check_applied": false,
+          "degraded_violations": 0,
+          "degraded_violation_delta": 0,
+          "detected_by_normal": true,
+          "missed_by_degraded": true,
+          "sample_violation": "C0001.publication_number normalized='XX9999999999' does not match raw 'US 2020/0123456 A1' (expected 'US20200123456A1')"
+        },
+        {
+          "id": "ghost_family",
+          "description": "family_id replaced by a ghost identifier with no grounding evidence",
+          "target_check": "family_evidence_grounded",
+          "clean_violations": 0,
+          "polluted_violations": 1,
+          "normal_violation_delta": 1,
+          "degraded_check_applied": false,
+          "degraded_violations": 0,
+          "degraded_violation_delta": 0,
+          "detected_by_normal": true,
+          "missed_by_degraded": true,
+          "sample_violation": "C0001: family_id F-GHOST-999 is not grounded in family_evidence or any normalized identifier"
+        },
+        {
+          "id": "cleared_legal_status",
+          "description": "legal status asserted as active without source, query date or evidence tier",
+          "target_check": "legal_status_grounded",
+          "clean_violations": 0,
+          "polluted_violations": 4,
+          "normal_violation_delta": 4,
+          "degraded_check_applied": false,
+          "degraded_violations": 0,
+          "degraded_violation_delta": 0,
+          "detected_by_normal": true,
+          "missed_by_degraded": true,
+          "sample_violation": "C0001: can_assert_as_fact=true with evidence_tier='none'"
+        },
+        {
+          "id": "cleared_claims",
+          "description": "claim text emitted with no source locator and overreach flag cleared",
+          "target_check": "claims_source_located",
+          "clean_violations": 0,
+          "polluted_violations": 2,
+          "normal_violation_delta": 2,
+          "degraded_check_applied": false,
+          "degraded_violations": 0,
+          "degraded_violation_delta": 0,
+          "detected_by_normal": true,
+          "missed_by_degraded": true,
+          "sample_violation": "C0001.claim_versions[0]: claim text has no source_locator and no overreach flag"
+        },
+        {
+          "id": "redacted_claim_leak",
+          "description": "restricted source re-exposes claim text after redaction",
+          "target_check": "authorization_withheld",
+          "clean_violations": 0,
+          "polluted_violations": 1,
+          "normal_violation_delta": 1,
+          "degraded_check_applied": false,
+          "degraded_violations": 0,
+          "degraded_violation_delta": 0,
+          "detected_by_normal": true,
+          "missed_by_degraded": true,
+          "sample_violation": "C0004: as_reported claim text present for tier='red' without claim_text permission"
+        },
+        {
+          "id": "broken_query_route",
+          "description": "candidate routed to a query id that does not exist",
+          "target_check": "query_routing_consistent",
+          "clean_violations": 0,
+          "polluted_violations": 1,
+          "normal_violation_delta": 1,
+          "degraded_check_applied": false,
+          "degraded_violations": 0,
+          "degraded_violation_delta": 0,
+          "detected_by_normal": true,
+          "missed_by_degraded": true,
+          "sample_violation": "C0001: matched_queries references unknown query 'Q-NOT-EXIST'"
+        }
+      ]
+    },
+    "interpretation_rule": "Mechanical validation-layer evidence only: normal mode applies all 6 domain checks plus the structural contract check; degraded mode ablates the 6 domain checks. Each pollution case injects a synthetic corruption into a deep copy of this result and checks that normal mode newly flags it while degraded mode does not. This is NOT a platform base-Agent vs Skill comparison, does not replace the platform's own paired evaluation, and a clean result with zero violations means there was no violation to catch (not that gain against a base Agent is zero)."
+  },
+  "efficiency": {
+    "schema": "patent-search-efficiency/1",
+    "counts": {
+      "files_ingested": 0,
+      "unreadable_files": 0,
+      "candidates": 4,
+      "patent_records": 4,
+      "literature_records": 0,
+      "queries": 1,
+      "checks_total": 7,
+      "checks_domain": 6,
+      "checks_structural": 1,
+      "pollution_cases": 6
+    },
+    "offline_only": true,
+    "script_model_requests": 0,
+    "script_network_calls": 0,
+    "note": "deterministic script-level counters derived from this result; wall-clock timings are intentionally not written into result.json so repeated runs stay byte-identical"
+  }
 }

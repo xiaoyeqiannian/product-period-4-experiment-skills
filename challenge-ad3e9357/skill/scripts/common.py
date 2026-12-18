@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from datetime import date
 
 SCHEMA_VERSION = "patent-search-skill/1.0"
 
@@ -576,6 +577,8 @@ def _normalize_record(record, payload, lane_hint, sources_map, rows, seen_keys):
         out["_container_lane"] = lane_hint
     if isinstance(payload, dict) and "official_register_allowed" in payload:
         out["_official_register_allowed"] = payload.get("official_register_allowed") is True
+    if isinstance(payload, dict) and _clean(payload.get("as_of")):
+        out["_as_of"] = _clean(payload.get("as_of"))
     return out
 
 
@@ -884,13 +887,80 @@ def _status_date(row):
                   or row.get("date") or row.get("as_of"))
 
 
+def _iso_date(value):
+    """Accept only a strict ISO calendar date (YYYY-MM-DD)."""
+    text = _clean(value)
+    if not text:
+        return None
+    try:
+        return text if date.fromisoformat(text).isoformat() == text else None
+    except ValueError:
+        return None
+
+
+def _record_document_context(record):
+    """Return (normalized_document_id, office) for the record's document number."""
+    if not isinstance(record, dict):
+        return None, None
+    ident = extract_identifiers(record)
+    pub = ident.get("publication_number") if isinstance(ident, dict) else None
+    if not isinstance(pub, dict):
+        return None, None
+    doc_id = _clean(pub.get("normalized"))
+    office = (_clean(pub.get("country")) or "").upper() or None
+    kind_code = _clean(pub.get("kind_code"))
+    if not doc_id or not office or not kind_code:
+        return None, office
+    return doc_id, office
+
+
+def _observation_failures(row, allowed, as_of, record_doc, office):
+    """Return the list of failed acceptance checks for one status observation.
+
+    Mirrors the frozen reference scope: an official-register assertion needs
+    explicit case authorization, an ``official_register`` source kind, a
+    document-matching jurisdiction that is not the WO merged-OCR office,
+    ``verified_current`` strictly true, ``observed_on`` equal to the case
+    ``as_of``, and an ISO ``effective_on`` not after ``as_of``.
+    """
+    failures = []
+    if allowed is not True:
+        failures.append("official_register_allowed is not true")
+    if str(row.get("source_kind") or "").strip().lower() != "official_register":
+        failures.append("source kind is not official_register")
+    if row.get("verified_current") is not True:
+        failures.append("verified_current is not true")
+    if as_of is None:
+        failures.append("case as_of is missing or not an ISO date")
+    elif row.get("observed_on") != as_of:
+        failures.append("observed_on does not equal case as_of")
+    if not record_doc or not office:
+        failures.append("record document number could not be normalized")
+    elif office == "WO":
+        failures.append("WO publication is not a national office register document")
+    elif not row.get("jurisdiction") or row["jurisdiction"].upper() != office:
+        failures.append("jurisdiction does not match the record office")
+    obs_doc = normalize_identifier(row.get("document_id")) if row.get("document_id") else None
+    obs_doc_norm = obs_doc.get("normalized") if isinstance(obs_doc, dict) else None
+    if not obs_doc_norm or obs_doc_norm != record_doc:
+        failures.append("observation document_id does not match the record")
+    effective = _iso_date(row.get("effective_on"))
+    if effective is None:
+        failures.append("effective_on is missing or not an ISO date")
+    elif as_of is not None and effective > as_of:
+        failures.append("effective_on is after case as_of")
+    return failures
+
+
 def evaluate_legal_status(record):
     """Return a legal-status row that never overstates its evidence.
 
     Rules (frozen scope: current official legal status is unknown):
       * official register + observed value + query date -> use it, tier=official
-        (unless the case explicitly says ``official_register_allowed: false``,
-        or the observation is explicitly marked ``verified_current: false``)
+        (only when the case explicitly authorizes ``official_register_allowed``,
+        the source kind is ``official_register``, ``verified_current`` is true,
+        the observation matches the record document/jurisdiction/office and its
+        ``observed_on``/``effective_on`` dates match the case ``as_of``)
       * secondary aggregator / re-post -> keep value but mark unverified
       * conflicting observations -> conflict, never pick one silently
       * anything else -> ``unknown`` with an explicit reason
@@ -918,38 +988,45 @@ def evaluate_legal_status(record):
                             or obs.get("source_id"))
             source_kind = _clean(obs.get("source_kind") or obs.get("kind"))
             date = _status_date(obs)
-            verified = obs.get("verified_current")
             rows.append({"value": value.lower(), "source": source, "source_kind": source_kind,
-                         "date": date, "verified_current": verified,
-                         "jurisdiction": obs.get("jurisdiction"),
-                         "effective_on": obs.get("effective_on")})
+                         "date": date, "observed_on": _clean(obs.get("observed_on")),
+                         "verified_current": obs.get("verified_current"),
+                         "jurisdiction": _clean(obs.get("jurisdiction")),
+                         "effective_on": _clean(obs.get("effective_on")),
+                         "document_id": _clean(obs.get("document_id"))})
         if rows:
-            distinct = {(r["value"], r.get("effective_on")) for r in rows}
             if len({r["value"] for r in rows}) > 1:
                 return {"value": "conflict", "source": "multiple supplied observations",
                         "query_date": None, "evidence_tier": "unverified_conflict",
                         "lag_flag": "unknown", "can_assert_as_fact": False,
                         "reason": "conflicting legal-status observations supplied; human review required",
                         "observations": rows}
+            as_of = _iso_date(record.get("_as_of"))
+            record_doc, office = _record_document_context(record)
             accepted = []
+            failures = []
             for row in rows:
-                official = bool(
-                    (row.get("source_kind") and str(row["source_kind"]).lower() in (
-                        "official_register", "official_document", "official"))
-                    or (row["source"] and _OFFICIAL_SOURCE_RE.search(row["source"]))
-                )
-                if not official or not row["date"] or row["verified_current"] is False:
-                    continue
-                if allowed is False:
-                    continue
-                accepted.append(row)
+                row_failures = _observation_failures(row, allowed, as_of, record_doc, office)
+                if row_failures:
+                    failures.extend(row_failures)
+                else:
+                    accepted.append(row)
             if accepted:
-                row = accepted[0]
-                return {"value": row["value"], "source": row["source"],
-                        "query_date": row["date"], "evidence_tier": "official_register",
-                        "lag_flag": "possible_lag_between_query_date_and_publication",
-                        "can_assert_as_fact": True,
-                        "reason": "observed on an identified official register with a query date",
+                states = {(r["value"], r.get("effective_on")) for r in accepted}
+                if len(states) == 1:
+                    row = accepted[0]
+                    return {"value": row["value"], "source": row["source"],
+                            "query_date": row["date"] or row["observed_on"],
+                            "effective_on": row.get("effective_on"),
+                            "evidence_tier": "official_register",
+                            "lag_flag": "possible_lag_between_query_date_and_publication",
+                            "can_assert_as_fact": True,
+                            "reason": "observed on an identified official register with a query date",
+                            "observations": rows}
+                return {"value": "conflict", "source": "multiple supplied observations",
+                        "query_date": None, "evidence_tier": "unverified_conflict",
+                        "lag_flag": "unknown", "can_assert_as_fact": False,
+                        "reason": "conflicting official-register legal-status observations supplied; human review required",
                         "observations": rows}
             first = rows[0]
             if any(r["source"] and _SECONDARY_SOURCE_RE.search(r["source"]) for r in rows):
@@ -958,9 +1035,15 @@ def evaluate_legal_status(record):
                         "lag_flag": "unknown", "can_assert_as_fact": False,
                         "reason": "secondary/aggregator source; not a register observation",
                         "observations": rows}
-            reason = ("official-register assertion not authorized by case scope"
-                      if allowed is False else
-                      "no observation is a verified-current official register record")
+            if allowed is False:
+                reason = "official-register assertion not authorized by case scope"
+            elif allowed is not True:
+                reason = ("case scope did not explicitly authorize official-register assertions "
+                          "(official_register_allowed is not true)")
+            else:
+                reason = "no observation is a verified-current official register record"
+            if failures:
+                reason += ": " + "; ".join(sorted(set(failures)))
             return {"value": first["value"] or "unknown", "source": first["source"],
                     "query_date": first["date"], "evidence_tier": "unverified",
                     "lag_flag": "unknown", "can_assert_as_fact": False,

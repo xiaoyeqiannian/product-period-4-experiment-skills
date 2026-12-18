@@ -26,6 +26,7 @@ if HERE not in sys.path:
 
 from build_result import build_result, write_csv  # noqa: E402
 from common import dump_json  # noqa: E402
+from gain_probe import attach_gain_evidence  # noqa: E402
 from ingest_files import discover_file_refs, discover_unlisted_files, ingest  # noqa: E402
 from render_preview import render  # noqa: E402
 
@@ -96,6 +97,14 @@ def run(input_path, output_path, preview_dir, csv_path=None, measured_at=None,
             payload = _auto_ingest(payload, input_path, output_path, files_root=files_root)
         result = build_result(payload, measured_at=measured_at)
 
+    try:
+        attach_gain_evidence(result)
+    except Exception as exc:
+        note = "gain probe failed: %s" % exc
+        result["uncertainty"] = sorted(
+            set(list(result.get("uncertainty") or []) + [note])
+        )
+
     dump_json(result, output_path)
     if csv_path:
         write_csv(result, csv_path)
@@ -106,7 +115,8 @@ def run(input_path, output_path, preview_dir, csv_path=None, measured_at=None,
             previews = list(render(result, preview_dir))
         except Exception as exc:  # preview failure must not invalidate the result
             result["uncertainty"] = sorted(
-                set(result["uncertainty"] + ["preview rendering failed: %s" % exc])
+                set(list(result.get("uncertainty") or [])
+                    + ["preview rendering failed: %s" % exc])
             )
             dump_json(result, output_path)
     return result, previews

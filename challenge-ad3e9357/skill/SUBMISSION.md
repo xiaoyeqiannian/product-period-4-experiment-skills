@@ -44,17 +44,29 @@
   `*_raw`；`queries` 支持 `id`/`mode`/`value`/`concepts`/`classification_prefixes`，
   主题查询同时覆盖专利与技术文献两条 lane；`priorities`/`related_applications`/相同申请号
   只形成证据化 `observed_link`/`simple_family`/`extended_family`；`status_observations`
-  保留冲突并遵守 `official_register_allowed`；`claims` 的 `summary`+`document_id`+`basis`
+  保留冲突，且只有在 `official_register_allowed: true`、来源 `kind=official_register`、
+  `verified_current: true`、文献号/法域与记录匹配（非 WO）、`observed_on==as_of` 且
+  `effective_on<=as_of` 全部满足时才断言当前法律状态，否则保留为 `unverified` 并写明失败原因；
+  `claims` 的 `summary`+`document_id`+`basis`
   +结构化定位器逐版本保留；`output_contract` 支持字段名列表、类型映射和 JSON-Schema 式
   `properties`，按声明类型填充 `patent_records`/`literature_records`/`sources`/`family`/
   `coverage`/`status`（声明 string 时 `status` 输出状态字符串、完整状态在 `status_detail`）
   （`references/schema_normalization.md`）。
+- **机械增益证据（每次运行自动生成）**：`scripts/gain_probe.py` 在每次管线运行后对结果做
+  正常模式（6 项领域检查 + 1 项结构检查）与降级模式（消融 6 项领域检查）对照，并在结果深拷贝
+  上注入 6 类污染反例（改坏归一化号码、无证据幽灵同族、无来源法律状态、无定位权利要求、
+  红源权利要求泄漏、候选挂到不存在的查询）逐类验证「正常模式全抓到、降级模式全漏检」；
+  同时写入 `result.efficiency` 的确定性离线计数（`offline_only: true`、模型/网络调用为 0，
+  不写 wall-clock 以保持重复运行字节一致）。结果中如实标注边界：这是本地验证层对照，
+  不是平台基础 Agent 与 Skill 的 A/B 结果（`references/gain_evidence.md`）。
 - **号码规范化**：公开号/申请号/授权号/优先权号分开，raw 恒保留、归一化键带规则与置信度
   （`references/field_map.json`、`scripts/common.py`）。
 - **同族归并**：只按显式来源链接、共享优先权或真实多优先权文档归并，关键词/主题命中永不并族
   （`references/family_rules.md`、`scripts/resolve_family.py`）。
-- **法律状态不越权**：无官方登记 + 查询日期就 `unknown`；二手聚合来源标 `secondary_unverified`，
-  绝不当事实。
+- **法律状态不越权**：无官方登记 + 查询日期就 `unknown`；标准化 `status_observations`
+  逐项 fail-closed（显式授权 + `official_register` 来源 + `verified_current` 严格为真 +
+  文献号/法域/非 WO 办公局匹配 + 观察日等于 `as_of` 且生效日不晚于 `as_of`），不满足时
+  保留观测并写明原因；二手聚合来源标 `secondary_unverified`，绝不当事实。
 - **授权分级**：绿/黄/红/未知分级与能力降级，红源一律 `permission_denied`、不抓不展示
   （`references/source_authorization.md`）。
 - **权利要求版本（source-located claim versions）**：`claim_versions`（列表/按版本名的映射）与
@@ -101,7 +113,7 @@ python3 scripts/run_pipeline.py --input /app/work/ingested_case.json \
     --preview-dir /app/work/run/output
 ```
 
-自检（真实跑管线 + 断言不变量，170 项）：
+自检（真实跑管线 + 断言不变量，194 项）：
 
 ```bash
 python3 scripts/selftest.py --write-example-output
@@ -131,5 +143,9 @@ python3 scripts/selftest.py --write-example-output
    不补造文献、不虚报状态；本地固定案例 A/B 对照（同一输入、同一检查集）baseline 通过
    32/39 项、skill 通过 39/39 项，质量差 7/39（本地合同测量，非平台正式分数，详见
    `examples/README.md`）。
+
+6. **机械增益证据与边界**：每次运行自动附 `gain_evidence`（normal 7/7 检查应用、degraded 仅
+   1 项结构检查、6/6 污染反例被 normal 抓到且被 degraded 漏掉）与 `efficiency` 离线计数；
+   明确声明这是本地验证层对照，不是平台基础 Agent 对照，不冒充官方分数。
 
 效果以固定案例的对照运行与可核验记录为准；本说明不替代实际运行证据。

@@ -103,6 +103,10 @@ python3 scripts/ingest_files.py \
   不是也不可能替代平台隐藏外部评测的正式分数；示例输出与对照产物只用于复核
   Skill 的确定性行为。
 
+- 每次管线运行自动附加 `gain_evidence`（正常 7 项检查 vs 降级 1 项结构检查 + 6 类污染反例：
+  normal 全抓到、degraded 全漏检）与 `efficiency` 离线确定性计数；`examples/minimal_output.json`
+  由真实管线输出重新生成，可直接核对。两者是本地验证层对照，如实标注并非平台 A/B 结果。
+
 对照可重放：`python3 scripts/selftest.py` 会真实跑管线、生成
 `examples/minimal_output.json`，并断言号码规范化、同族边界、授权降级、权利要求
 版本定位、OCR 边界、声明工具优先、自动读入、风险分级与引证关系等不变量。
@@ -114,7 +118,11 @@ python3 scripts/ingest_files.py \
 real case material: separate `sources`/`patents`/`literature`/`queries`,
 `source_id` references, structured locators (`json_pointer`, page/line),
 `priorities`/`related_applications`, `status_observations` with
-`official_register_allowed`, and a typed `output_contract`. Running the single
-command on it emits typed `patent_records`/`literature_records`/`sources`/
-`family`/`coverage` fields, redacts the red source, and preserves claim
-version metadata (`references/schema_normalization.md`).
+`official_register_allowed`, and a typed `output_contract`. Its `reg` source is
+`kind: provided_record`, so the supplied `pending` observation is retained as
+`unverified` rather than asserted as an official-register fact; switching the
+source kind to `official_register` with the other reference conditions satisfied
+yields `evidence_tier: official_register`. Running the single command on it
+emits typed `patent_records`/`literature_records`/`sources`/`family`/
+`coverage` fields, redacts the red source, and preserves claim version metadata
+(`references/schema_normalization.md`).

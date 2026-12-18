@@ -11,6 +11,7 @@ CLI:
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import struct
@@ -25,6 +26,12 @@ if HERE not in sys.path:
 
 from build_result import build_result  # noqa: E402
 from common import normalize_identifier  # noqa: E402
+from gain_probe import (  # noqa: E402
+    DOMAIN_CHECK_IDS,
+    attach_gain_evidence,
+    probe_result,
+    run_checks,
+)
 from ingest_files import (  # noqa: E402
     _extract_pdf_python_any,
     _ocr_candidates,
@@ -150,6 +157,139 @@ def test_official_register_accepted():
     check("legal.official_is_fact", legal["can_assert_as_fact"] is True, legal)
 
 
+def test_official_register_status_observations_strict():
+    """Normalized status_observations must fail closed unless every reference
+    condition holds: explicit authorization, official_register kind,
+    verified_current true, matching document/office/jurisdiction and dated
+    observed_on/effective_on anchored to the case as_of."""
+
+    def payload():
+        return {
+            "case_id": "SYNTHETIC-UNIT-0004B",
+            "as_of": "2026-12-01",
+            "official_register_allowed": True,
+            "sources": [
+                {"id": "reg", "kind": "official_register", "tier": "green",
+                 "name": "USPTO Official Register", "version": "2026.12",
+                 "retrieved_on": "2026-12-01"},
+            ],
+            "patents": [
+                {"record_id": "P1", "source_id": "reg",
+                 "locator": {"json_pointer": "/patents/0"},
+                 "document_number": "US 2020/0123456 A1",
+                 "title": "Sulfide solid electrolyte composition",
+                 "status_observations": [
+                     {"document_id": "US20200123456A1", "value": "pending",
+                      "source_id": "reg",
+                      "locator": {"json_pointer": "/patents/0/status_observations/0"},
+                      "observed_on": "2026-12-01", "effective_on": "2020-06-01",
+                      "jurisdiction": "US", "verified_current": True},
+                 ]},
+            ],
+        }
+
+    def legal(mutate=None, base=None):
+        case = copy.deepcopy(base if base is not None else payload())
+        if mutate is not None:
+            mutate(case)
+        return build_result(case)["candidates"][0]["legal_status"]
+
+    accepted = legal()
+    check("status_obs.official_accepted_fact", accepted["can_assert_as_fact"] is True, accepted)
+    check("status_obs.official_accepted_tier", accepted["evidence_tier"] == "official_register",
+          accepted)
+    check("status_obs.official_accepted_effective_on", accepted.get("effective_on") == "2020-06-01",
+          accepted)
+
+    def set_kind(case):
+        case["sources"][0]["kind"] = "provided_record"
+
+    row = legal(set_kind)
+    check("status_obs.provided_record_not_fact", row["can_assert_as_fact"] is False, row)
+    check("status_obs.provided_record_reason", "official_register" in row["reason"], row)
+
+    row = legal(lambda case: case.pop("official_register_allowed"))
+    check("status_obs.missing_allowed_not_fact", row["can_assert_as_fact"] is False, row)
+    check("status_obs.missing_allowed_reason", "official_register_allowed" in row["reason"], row)
+
+    row = legal(lambda case: case.__setitem__("official_register_allowed", False))
+    check("status_obs.allowed_false_not_fact", row["can_assert_as_fact"] is False, row)
+
+    row = legal(lambda case: case["patents"][0]["status_observations"][0].pop("verified_current"))
+    check("status_obs.missing_verified_not_fact", row["can_assert_as_fact"] is False, row)
+    check("status_obs.missing_verified_reason", "verified_current" in row["reason"], row)
+
+    row = legal(lambda case: case["patents"][0]["status_observations"][0].__setitem__(
+        "verified_current", False))
+    check("status_obs.verified_false_not_fact", row["can_assert_as_fact"] is False, row)
+
+    row = legal(lambda case: case["patents"][0]["status_observations"][0].__setitem__(
+        "observed_on", "2026-11-01"))
+    check("status_obs.observed_on_mismatch_not_fact", row["can_assert_as_fact"] is False, row)
+    check("status_obs.observed_on_mismatch_reason", "observed_on" in row["reason"], row)
+
+    row = legal(lambda case: case["patents"][0]["status_observations"][0].__setitem__(
+        "effective_on", "2027-01-01"))
+    check("status_obs.effective_after_as_of_not_fact", row["can_assert_as_fact"] is False, row)
+    check("status_obs.effective_after_as_of_reason", "effective_on" in row["reason"], row)
+
+    row = legal(lambda case: case["patents"][0]["status_observations"][0].__setitem__(
+        "effective_on", "June 2020"))
+    check("status_obs.effective_invalid_not_fact", row["can_assert_as_fact"] is False, row)
+
+    row = legal(lambda case: case["patents"][0]["status_observations"][0].__setitem__(
+        "jurisdiction", "EP"))
+    check("status_obs.jurisdiction_mismatch_not_fact", row["can_assert_as_fact"] is False, row)
+    check("status_obs.jurisdiction_mismatch_reason", "jurisdiction" in row["reason"], row)
+
+    row = legal(lambda case: case["patents"][0]["status_observations"][0].__setitem__(
+        "document_id", "US20219999999A1"))
+    check("status_obs.document_mismatch_not_fact", row["can_assert_as_fact"] is False, row)
+    check("status_obs.document_mismatch_reason", "document_id" in row["reason"], row)
+
+    row = legal(lambda case: case.pop("as_of"))
+    check("status_obs.missing_as_of_not_fact", row["can_assert_as_fact"] is False, row)
+    check("status_obs.missing_as_of_reason", "as_of" in row["reason"], row)
+
+    def make_wo(case):
+        case["patents"][0]["document_number"] = "WO 2021/123456 A1"
+        obs = case["patents"][0]["status_observations"][0]
+        obs["document_id"] = "WO2021123456A1"
+        obs["jurisdiction"] = "WO"
+
+    row = legal(make_wo)
+    check("status_obs.wo_office_not_fact", row["can_assert_as_fact"] is False, row)
+    check("status_obs.wo_office_reason", "WO" in row["reason"], row)
+
+    def add_conflicting_effective(case):
+        obs = case["patents"][0]["status_observations"]
+        obs.append(dict(obs[0], effective_on="2021-01-01"))
+
+    row = legal(add_conflicting_effective)
+    check("status_obs.conflicting_effective_conflict", row["value"] == "conflict", row)
+    check("status_obs.conflicting_effective_not_fact", row["can_assert_as_fact"] is False, row)
+    check("status_obs.conflicting_observations_kept", len(row.get("observations", [])) == 2, row)
+
+    def add_conflicting_value(case):
+        obs = case["patents"][0]["status_observations"]
+        obs.append(dict(obs[0], value="granted"))
+
+    row = legal(add_conflicting_value)
+    check("status_obs.conflicting_value_conflict", row["value"] == "conflict", row)
+    check("status_obs.conflicting_value_not_fact", row["can_assert_as_fact"] is False, row)
+
+    legacy = {
+        "case_id": "SYNTHETIC-UNIT-0004C",
+        "candidates": [
+            sample_record(legal_status={"value": "active", "source": "USPTO Patent Center",
+                                        "query_date": "2026-01-15"}),
+        ],
+    }
+    legacy_legal = build_result(legacy)["candidates"][0]["legal_status"]
+    check("status_obs.legacy_path_unchanged", legacy_legal["can_assert_as_fact"] is True,
+          legacy_legal)
+
+
 def test_permission_denied():
     payload = {
         "case_id": "SYNTHETIC-UNIT-0005",
@@ -249,7 +389,14 @@ def test_example_pipeline():
         check("example.csv_written", os.path.exists(os.path.join(tmp, "evidence_matrix.csv")))
         check("example.pdf_written", os.path.exists(os.path.join(preview_dir, "evidence_matrix.pdf")))
         check("example.png_written", os.path.exists(os.path.join(preview_dir, "evidence_matrix.png")))
-    return result
+        with open(out, "r", encoding="utf-8") as handle:
+            pipeline_result = json.load(handle)
+        check("example.gain_evidence_attached", isinstance(pipeline_result.get("gain_evidence"), dict)
+              and pipeline_result["gain_evidence"].get("schema") == "local-mechanical-gain-evidence/1",
+              sorted(pipeline_result.keys()))
+        check("example.efficiency_attached", isinstance(pipeline_result.get("efficiency"), dict)
+              and pipeline_result["efficiency"].get("offline_only") is True)
+    return pipeline_result
 
 
 def test_package_limits():
@@ -1111,6 +1258,99 @@ def test_citation_relations():
           and "10.1000/cite.target.1" not in diag["unresolved_targets"], diag)
 
 
+def test_gain_probe():
+    payload = json.loads(
+        open(os.path.join(ROOT, "examples", "minimal_input.json"), "r", encoding="utf-8").read()
+    )
+    stamp = "2026-01-01T00:00:00Z"
+    first = build_result(payload, measured_at=stamp)
+    attach_gain_evidence(first)
+    second = build_result(payload, measured_at=stamp)
+    attach_gain_evidence(second)
+    check(
+        "gain.attached_both_blocks",
+        isinstance(first.get("gain_evidence"), dict)
+        and isinstance(first.get("efficiency"), dict),
+        sorted(first.keys()),
+    )
+    evidence = first["gain_evidence"]
+    normal = evidence["normal_summary"]
+    degraded = evidence["degraded_summary"]
+    check(
+        "gain.normal_checks_applied",
+        normal["checks_total"] == 7 and normal["checks_applied"] == 7
+        and normal["checks_passed"] == 7 and normal["violations"] == 0,
+        normal,
+    )
+    check(
+        "gain.degraded_ablates_domain_checks",
+        degraded["checks_applied"] == 1
+        and sorted(degraded["ablated_checks"]) == sorted(DOMAIN_CHECK_IDS)
+        and evidence["delta_normal_minus_degraded"]["checks_applied"] == 6,
+        evidence["delta_normal_minus_degraded"],
+    )
+    pollution = evidence["pollution_selftest"]
+    cases = pollution.get("cases") or []
+    check(
+        "gain.pollution_all_caught_by_normal_missed_by_degraded",
+        pollution["injected"] == 6 and pollution["caught_by_normal_mode"] == 6
+        and pollution["missed_by_degraded_mode"] == 6
+        and pollution["all_caught"] is True,
+        {
+            "injected": pollution["injected"],
+            "caught": pollution["caught_by_normal_mode"],
+            "missed": pollution["missed_by_degraded_mode"],
+        },
+    )
+    check(
+        "gain.pollution_one_per_domain_check",
+        len(cases) == 6
+        and sorted(c["target_check"] for c in cases) == sorted(DOMAIN_CHECK_IDS)
+        and all(c["detected_by_normal"] and c["missed_by_degraded"] for c in cases),
+        [c["id"] for c in cases],
+    )
+    efficiency = first["efficiency"]
+    check(
+        "gain.efficiency_deterministic_counters_only",
+        "stages" not in efficiency
+        and not any(str(k).endswith("_ms") for k in efficiency)
+        and efficiency["offline_only"] is True
+        and efficiency["script_model_requests"] == 0
+        and efficiency["script_network_calls"] == 0
+        and efficiency["counts"]["candidates"] == len(first["candidates"])
+        and efficiency["counts"]["checks_total"] == 7
+        and efficiency["counts"]["pollution_cases"] == 6,
+        efficiency,
+    )
+    check(
+        "gain.repeat_run_identical_gain_blocks",
+        json.dumps(first["gain_evidence"], sort_keys=True)
+        == json.dumps(second["gain_evidence"], sort_keys=True)
+        and json.dumps(first["efficiency"], sort_keys=True)
+        == json.dumps(second["efficiency"], sort_keys=True)
+        and json.dumps(first, sort_keys=True) == json.dumps(second, sort_keys=True),
+        "same-stamp repeat differs",
+    )
+    tampered = copy.deepcopy(first)
+    identifiers = tampered["candidates"][0]["identifiers"]
+    identifiers["publication_number"]["normalized"] = "XX9999999999"
+    rows = {row["id"]: row for row in run_checks(tampered)}
+    check(
+        "gain.tampered_identifier_flagged",
+        rows["identifier_normalization_consistent"]["passed"] is False
+        and rows["identifier_normalization_consistent"]["violations"],
+        rows["identifier_normalization_consistent"],
+    )
+    degraded_probe = probe_result(first, mode="degraded", pollution=False)
+    check(
+        "gain.degraded_probe_view",
+        degraded_probe["summary"]["checks_applied"] == 1
+        and sorted(degraded_probe["ablated"]) == sorted(DOMAIN_CHECK_IDS)
+        and degraded_probe["summary"]["violations"] == 0,
+        degraded_probe["summary"],
+    )
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write-example-output", action="store_true")
@@ -1122,6 +1362,7 @@ def main(argv=None):
     test_shared_priority_family()
     test_legal_status_never_overclaimed()
     test_official_register_accepted()
+    test_official_register_status_observations_strict()
     test_permission_denied()
     test_document_lanes_are_explicit_and_separate()
     test_ocr_boundary_detection()
@@ -1157,6 +1398,7 @@ def main(argv=None):
 
     test_package_limits()
     test_skill_md()
+    test_gain_probe()
 
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))
     for name, detail in FAIL:
