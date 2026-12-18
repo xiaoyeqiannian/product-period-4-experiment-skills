@@ -12,7 +12,9 @@
       "normalized publication/application/grant/priority identifiers with raw values preserved",
       "labelled family scope with deterministic, evidence-only rules",
       "evaluated legal-status evidence without asserting unknown status as fact",
-      "produced a per-candidate evidence matrix"
+      "produced a per-candidate evidence matrix",
+      "assigned deterministic evidence-derived risk grades and review actions",
+      "recorded citation relations only where explicitly reported by supplied records"
     ],
     "not_completed": [
       "no new retrieval was performed against an external database by this offline builder",
@@ -129,6 +131,11 @@
         "overreach_flag": false,
         "reason": "no claim text in the supplied record"
       },
+      "risk_grade": "low",
+      "risk_factors": [],
+      "human_review_recommended": false,
+      "review_actions": [],
+      "citation_relations": [],
       "screening": {
         "decision": "include",
         "reasons": [
@@ -136,7 +143,13 @@
         ]
       },
       "status": "included",
-      "uncertainty": []
+      "uncertainty": [],
+      "matched_queries": [
+        "Q001"
+      ],
+      "query_match_basis": [
+        "lane-only:Q001"
+      ]
     },
     {
       "candidate_id": "C0002",
@@ -242,6 +255,19 @@
         "overreach_flag": false,
         "reason": "no claim text in the supplied record"
       },
+      "risk_grade": "low",
+      "risk_factors": [
+        {
+          "code": "legal_status_not_confirmed",
+          "severity": "low",
+          "detail": "official legal status is not confirmed in the supplied evidence"
+        }
+      ],
+      "human_review_recommended": false,
+      "review_actions": [
+        "confirm current legal status on the official register (not asserted here)"
+      ],
+      "citation_relations": [],
       "screening": {
         "decision": "include",
         "reasons": [
@@ -251,6 +277,12 @@
       "status": "included",
       "uncertainty": [
         "legal status is not asserted as fact: no official-register observation supplied with the case"
+      ],
+      "matched_queries": [
+        "Q001"
+      ],
+      "query_match_basis": [
+        "lane-only:Q001"
       ]
     },
     {
@@ -359,6 +391,25 @@
         "overreach_flag": false,
         "reason": "claim versions retained with their source locators; no scope interpretation is made"
       },
+      "risk_grade": "medium",
+      "risk_factors": [
+        {
+          "code": "legal_status_not_confirmed",
+          "severity": "low",
+          "detail": "official legal status is not confirmed in the supplied evidence"
+        },
+        {
+          "code": "family_scope_unknown",
+          "severity": "medium",
+          "detail": "family membership is not resolved beyond observed links; verify on official register"
+        }
+      ],
+      "human_review_recommended": true,
+      "review_actions": [
+        "confirm current legal status on the official register (not asserted here)",
+        "verify family membership and equal-scope assumptions on the official register"
+      ],
+      "citation_relations": [],
       "screening": {
         "decision": "include",
         "reasons": [
@@ -369,6 +420,12 @@
       "uncertainty": [
         "family scope unresolved; human review required",
         "legal status is not asserted as fact: no official-register observation supplied with the case"
+      ],
+      "matched_queries": [
+        "Q001"
+      ],
+      "query_match_basis": [
+        "lane-only:Q001"
       ]
     },
     {
@@ -450,6 +507,36 @@
         "overreach_flag": false,
         "reason": "no claim text in the supplied record"
       },
+      "risk_grade": "high",
+      "risk_factors": [
+        {
+          "code": "source_permission_denied",
+          "severity": "high",
+          "detail": "record comes from a source without display authorization; not fetched or displayed"
+        },
+        {
+          "code": "legal_status_secondary_only",
+          "severity": "medium",
+          "detail": "legal status comes from a secondary source and is not assertable as fact"
+        },
+        {
+          "code": "source_authorization_denied",
+          "severity": "high",
+          "detail": "declared restricted"
+        },
+        {
+          "code": "family_scope_unknown",
+          "severity": "medium",
+          "detail": "family membership is not resolved beyond observed links; verify on official register"
+        }
+      ],
+      "human_review_recommended": true,
+      "review_actions": [
+        "do not fetch or display this source; confirm authorization before any use",
+        "confirm current legal status on the official register (not asserted here)",
+        "verify family membership and equal-scope assumptions on the official register"
+      ],
+      "citation_relations": [],
       "screening": {
         "decision": "excluded",
         "reasons": [
@@ -460,6 +547,12 @@
       "uncertainty": [
         "family scope unresolved; human review required",
         "legal status is not asserted as fact: secondary/aggregator source; not a register observation"
+      ],
+      "matched_queries": [
+        "Q001"
+      ],
+      "query_match_basis": [
+        "lane-only:Q001"
       ]
     }
   ],
@@ -470,16 +563,15 @@
       "unknown": 0
     },
     "query_lane_counts": {
-      "patent": 0,
+      "patent": 1,
       "technical_literature": 0,
-      "unknown": 1
+      "unknown": 0
     },
     "query_count": 1,
     "missing_lanes": [
       "technical_literature"
     ],
     "missing_query_lanes": [
-      "patent",
       "technical_literature"
     ],
     "query_provenance_missing": [],
@@ -506,6 +598,8 @@
         "explicit family_id from case payload: DOCDB-DEMO-1"
       ],
       "legal_status_evidence_tier": "official_register",
+      "risk_grade": "low",
+      "citation_relation_count": 0,
       "uncertainty": []
     },
     {
@@ -525,6 +619,8 @@
         "shared priority document: US62123456"
       ],
       "legal_status_evidence_tier": "none",
+      "risk_grade": "low",
+      "citation_relation_count": 0,
       "uncertainty": [
         "legal status is not asserted as fact: no official-register observation supplied with the case"
       ]
@@ -546,6 +642,8 @@
         "no other member observed; family scope not established"
       ],
       "legal_status_evidence_tier": "none",
+      "risk_grade": "medium",
+      "citation_relation_count": 0,
       "uncertainty": [
         "family scope unresolved; human review required",
         "legal status is not asserted as fact: no official-register observation supplied with the case"
@@ -566,6 +664,8 @@
         "no priority document or explicit family link in the supplied record"
       ],
       "legal_status_evidence_tier": "secondary_unverified",
+      "risk_grade": "high",
+      "citation_relation_count": 0,
       "uncertainty": [
         "family scope unresolved; human review required",
         "legal status is not asserted as fact: secondary/aggregator source; not a register observation"
@@ -584,7 +684,25 @@
       ],
       "sort": "relevance",
       "date": "2026-01-15",
-      "source": "synthetic-demo-register"
+      "source": "synthetic-demo-register",
+      "kind": "topic",
+      "classification_basis": [
+        "boolean_expression"
+      ],
+      "target_lane": "patent"
+    }
+  ],
+  "query_plan": [
+    {
+      "query_id": "Q001",
+      "kind": "topic",
+      "expression": null,
+      "target_lane": "patent",
+      "source": "synthetic-demo-register",
+      "date": "2026-01-15",
+      "basis": [
+        "boolean_expression"
+      ]
     }
   ],
   "family_diagnostics": {
@@ -595,6 +713,41 @@
     "unresolved_records": 2,
     "note": "Counts are over the supplied corpus only. The frozen scope states that observed links are not exhaustive families and not equal claim scope; members not present in the corpus are never invented."
   },
+  "risk_summary": {
+    "counts": {
+      "high": 1,
+      "medium": 1,
+      "low": 2
+    },
+    "by_grade": {
+      "high": [
+        "C0004"
+      ],
+      "medium": [
+        "C0003"
+      ],
+      "low": [
+        "C0001",
+        "C0002"
+      ]
+    },
+    "human_review_recommended": [
+      "C0003",
+      "C0004"
+    ],
+    "basis": "deterministic per-candidate review priority derived only from recorded evidence; grades flag review effort, not relevance or legal conclusions"
+  },
+  "citation_diagnostics": {
+    "relation_count": 0,
+    "by_relation": {
+      "cites": 0,
+      "cited_by": 0
+    },
+    "candidates_with_relations": [],
+    "unresolved_targets": [],
+    "note": "citation links reflect only relations explicitly reported by supplied records; no external citation graph was queried and forward/backward coverage is not exhaustive"
+  },
+  "ingest_provenance": null,
   "source_authorization": {
     "tiers_seen": [
       "green",
@@ -637,12 +790,14 @@
     "family scope unresolved; human review required",
     "legal status is not asserted as fact: no official-register observation supplied with the case",
     "legal status is not asserted as fact: secondary/aggregator source; not a register observation",
-    "query lane not explicitly represented: patent, technical_literature",
+    "query lane not explicitly represented: technical_literature",
     "retrieval lane missing from supplied corpus: technical_literature"
   ],
   "change_log": [
     "initial structured result produced by build_result.py",
     "query trace deduplicated by complete query record while preserving first-seen order",
+    "deterministic per-candidate risk_grade/review_actions derived only from recorded evidence",
+    "citation relations extracted only from relations explicitly reported by supplied records",
     "no field fabricated; missing evidence recorded as null plus uncertainty"
   ],
   "limits": [

@@ -17,10 +17,16 @@
 
 本 Skill（`patent-technical-literature-search`）把一个科研案例变成一个带来源的候选集：
 
-- **读真实文件（可执行，不是口述）**：`scripts/ingest_files.py` 先读 `environment/resources.yaml`
-  发现预装工具并按**声明工具优先**选引擎（声明了 `pdf-text-tool`/`ocr-tool` 就优先用它们，否则
-  回退到 pypdf/PyPDF2/pdftotext/tesseract，绝不静默退化成别的引擎），从 `case.json` 的
-  `files/...` 引用里解析出实际文件，按「文本层优先、图像传真走 OCR」打开真实字节并逐文件记录
+- **读真实文件（可执行，不是口述）**：`scripts/run_pipeline.py` 单命令会自动调用读入：
+  递归发现显式文件键（含 `input_files` 等非标准/嵌套键）与 `files/...` 引用，跨
+  files-root/输入目录/`/input`/`/app`/cwd 解析路径，未列出文件时在 files-root 内做
+  有界排序扫描兜底（跳过 `environment/`、`output/`、隐藏文件与输入自身），JSON/JSONL/CSV
+  语料文件直接解析成记录；`scripts/ingest_files.py` 先读 `environment/resources.yaml`
+  发现预装工具并按**声明工具优先**选引擎（声明了 `pdf-text-tool`/`pdf-render-tool`/`ocr-tool`
+  就优先用它们，否则回退到 pypdf/PyPDF2/pdftotext/tesseract 与 pdftoppm/pdftocairo/gs，绝不静默
+  退化成别的引擎）；只有图像的传真 PDF 先用声明渲染工具逐页转图、再交声明 OCR 工具识别（直接
+  OCR PDF 保留为回退），并记录 `render_engine`/`rendered_pages`。从 `case.json` 的
+  `files/...` 引用里解析出实际文件，按「文本层优先、图像传真走渲染+OCR」打开真实字节并逐文件记录
   path/字节数/`declared_tool`/`engine_selection_basis`，把传真书目区（INID 码）映射成记录字段、
   按 DOI/venue 识别论文，WO/EP 合并 OCR 边界**保留而非静默清洗**
   （`references/pdf_fax_extraction.md`、`references/tool_selection.md`；
@@ -47,10 +53,28 @@
   并推导目标 lane；每条候选回挂 `matched_queries`/`query_match_basis`，写明是哪条查询、按什么
   证据（号码匹配/术语-分类重合/lane）把它筛出来，使「检索意图 ↔ 结果」对应可核对
   （`references/topic_query.md`、`scripts/build_query.py`）。
+- **确定性风险分级与人工复核建议**：逐候选 `risk_grade`（high/medium/low）、
+  `risk_factors`（code/severity/detail）、`human_review_recommended`、`review_actions`，
+  顶层 `risk_summary`；只取自已记录证据（授权拒绝、权利要求缺定位、缺号码、法律状态
+  冲突、授权未知/受限、同族未定、OCR 号码 flags、缺来源/日期/相关性依据），同一输入
+  结果稳定，不替模型做相关性或法律结论（`references/risk_grading.md`）。
+- **显式引证关系**：只从记录已写明的 `references`/`cited_by` 等字段抽取 `cites`/
+  `cited_by`，目标按号码/DOI 归一化并与本次语料候选匹配，未命中目标显式标
+  `observed_in_supplied_corpus: false` 并列在 `citation_diagnostics.unresolved_targets`；
+  不查外部引证库、不声称穷尽（`references/citation_relations.md`）。
 - **证据矩阵与真实预览**：`result.json` + `evidence_matrix.csv` + 真实渲染的
-  `evidence_matrix.pdf`/`.png`；每条候选可被他人按 query_trace + 来源/版本/查询日 + 抽取规则复跑。
+  `evidence_matrix.pdf`/`.png`；每条候选可被他人按 query_trace + 来源/版本/查询日 + 抽取规则复跑；
+  真实读入时写入 `ingest_provenance`（逐文件字节数/引擎/声明工具依据/渲染页数/解析记录数）。
 
-调用（一个案例、含真实文件、完整管线）：
+调用（一个案例、含真实文件、单命令自动读入 + 完整管线）：
+
+```bash
+python3 scripts/run_pipeline.py --input /input/case.json --files-root /input \
+    --output /app/output/result.json --csv /app/output/evidence_matrix.csv \
+    --preview-dir /app/work/run/output
+```
+
+也保留两段式显式调用（需要 `ingested_case.json` 产物时）：
 
 ```bash
 python3 scripts/ingest_files.py --input /input/case.json --files-root /input \
@@ -60,9 +84,7 @@ python3 scripts/run_pipeline.py --input /app/work/ingested_case.json \
     --preview-dir /app/work/run/output
 ```
 
-（若 `case.json` 的记录已内联、无文件引用，可只跑第二条。）
-
-自检（真实跑管线 + 断言不变量，126 项）：
+自检（真实跑管线 + 断言不变量，170 项）：
 
 ```bash
 python3 scripts/selftest.py --write-example-output
@@ -89,6 +111,8 @@ python3 scripts/selftest.py --write-example-output
     文献回挂到对应查询，沉默的单 lane 或未被任何查询覆盖的候选都在 `coverage`/`matched_queries`
     里显式可见，不与基础 Agent 的关键词网页摘要混淆。
 5. **稳与诚实**：空结果、冲突、字段缺失、授权不足、鉴权失败、限流都变成显式状态与不确定性，
-   不补造文献、不虚报状态。
+   不补造文献、不虚报状态；本地固定案例 A/B 对照（同一输入、同一检查集）baseline 通过
+   32/39 项、skill 通过 39/39 项，质量差 7/39（本地合同测量，非平台正式分数，详见
+   `examples/README.md`）。
 
 效果以固定案例的对照运行与可核验记录为准；本说明不替代实际运行证据。

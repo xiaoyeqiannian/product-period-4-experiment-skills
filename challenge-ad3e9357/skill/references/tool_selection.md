@@ -19,11 +19,24 @@ tool has no live binary.
 |-|-|-|
 | `ocr-tool` | `ocr-tool` (literal) → `tesseract` | image-only fax OCR uses the environment's own OCR tool first |
 | `pdf-text-tool` | `pdf-text-tool` (literal) → `pdftotext` → `pypdf`/`PyPDF2` | text-layer extraction honors the declared text tool first |
+| `pdf-render-tool` | `pdf-render-tool` (literal) → `pdftoppm` → `pdftocairo` → `gs` | image-only fax PDF pages are rendered to page images before OCR |
 
 When nothing is declared, the pre-declaration order is kept for zero regression:
 
 - text-layer PDF: `pypdf` / `PyPDF2` → `pdftotext`;
-- OCR: `tesseract` → literal `ocr-tool` (an extra fallback, never a regression).
+- OCR: `tesseract` → literal `ocr-tool` (an extra fallback, never a regression);
+- rendering: only tried as a fallback after direct OCR fails
+  (`pdftoppm` → `pdftocairo` → `gs`).
+
+## Image-only fax path
+
+A scanned USPTO facsimile PDF has no text layer, but OCR engines generally
+accept page images, not PDFs. When `pdf-render-tool` is declared, the PDF is
+rendered page-by-page to images first and the declared `ocr-tool` OCRs each
+image; the resulting page texts are joined in order. The direct PDF-to-OCR
+attempt is still kept as a fallback, as is render-then-OCR when no render tool
+is declared. For each rendered file the entry records `render_engine`,
+`rendered_pages` and `render_detail` alongside the existing extraction fields.
 
 Every file entry in `result.json`'s `_file_ingest.files[]` records four facts so
 a reviewer can replay the extraction choice:

@@ -46,6 +46,14 @@ SCHEMA = "patent-search-skill/ingest-files/1.0"
 # Keys that may hold ordered file references (paths) in an unknown case schema.
 FILE_REF_KEYS = (
     "files",
+    "input_files",
+    "provided_files",
+    "material_files",
+    "source_files",
+    "supplemental_files",
+    "data_files",
+    "file_refs",
+    "files_list",
     "attachments",
     "materials",
     "facsimiles",
@@ -57,6 +65,18 @@ FILE_REF_KEYS = (
     "claim_files",
     "claim_versions_files",
 )
+
+# Subtrees that describe records/queries rather than file references; discovery
+# must never reinterpret a record identifier as a path.
+_FILE_REF_SKIP_KEYS = {
+    "candidates", "records", "patents", "documents", "results", "items",
+    "corpus", "search_results", "queries", "query_trace", "query_plan",
+    "output_contract", "outputContract", "_scoring", "_file_ingest", "evidence",
+    "candidate_set", "sources", "source_authorization",
+}
+
+_CORPUS_EXTS = (".json", ".jsonl", ".ndjson", ".csv")
+_MATERIAL_EXTS = (".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".txt") + _CORPUS_EXTS
 
 # Tool / executable names we look for in environment/resources.yaml.
 TOOL_MENTIONS = (
@@ -135,8 +155,10 @@ def read_resources_yaml(files_root):
 _DECLARED_TOOL_EXECUTABLES = {
     "ocr-tool": ("ocr-tool", "tesseract"),
     "pdf-text-tool": ("pdf-text-tool", "pdftotext"),
+    "pdf-render-tool": ("pdf-render-tool", "pdftoppm", "pdftocairo", "gs"),
     "tesseract": ("tesseract",),
     "pdftotext": ("pdftotext",),
+    "pdftoppm": ("pdftoppm",),
 }
 
 
@@ -180,6 +202,26 @@ def _ocr_declared_tool(resources):
         "tesseract" if "tesseract" in declared else None)
 
 
+def _render_candidates(resources):
+    """Executable order for PDF page rendering, declared-tool-first."""
+    declared = _declared_tools(resources)
+    if "pdf-render-tool" in declared:
+        ordered = ["pdf-render-tool", "pdftoppm", "pdftocairo", "gs"]
+    elif "pdftoppm" in declared or "pdftocairo" in declared:
+        ordered = ["pdftoppm", "pdftocairo", "pdf-render-tool", "gs"]
+    else:
+        ordered = ["pdftoppm", "pdftocairo", "gs"]
+    return _dedup(ordered)
+
+
+def _render_declared_tool(resources):
+    declared = _declared_tools(resources)
+    for name in ("pdf-render-tool", "pdftoppm", "pdftocairo"):
+        if name in declared:
+            return name
+    return None
+
+
 def _as_list(value):
     if value is None:
         return []
@@ -199,6 +241,14 @@ def _role_from_key(key):
         "claim_files": "claims",
         "claim_versions_files": "claims",
         "materials": "material",
+        "material_files": "material",
+        "input_files": "file",
+        "provided_files": "file",
+        "source_files": "file",
+        "supplemental_files": "file",
+        "data_files": "file",
+        "file_refs": "file",
+        "files_list": "file",
         "attachments": "attachment",
         "files": "file",
     }.get(key, "file")
@@ -228,9 +278,10 @@ def _file_ref_item(entry, key):
 def discover_file_refs(payload):
     """Return ordered, de-duplicated file references from the case payload.
 
-    Only explicit file-ish keys are consulted, so record locators or prose are
-    never mistaken for local files. Remote URLs are skipped (they are not files
-    to read from disk).
+    Explicit file-ish keys are consulted recursively (nested dicts/lists, up to
+    a bounded depth) while record/query/contract subtrees are skipped, so record
+    locators or prose are never mistaken for local files. Remote URLs are
+    skipped (they are not files to read from disk).
     """
     refs = []
     seen = set()
@@ -242,19 +293,238 @@ def discover_file_refs(payload):
                 seen.add(item["path"])
                 refs.append(item)
 
-    if isinstance(payload, dict):
-        for key in FILE_REF_KEYS:
-            add(payload.get(key), key)
-        if isinstance(payload.get("data"), dict):
-            for key in FILE_REF_KEYS:
-                add(payload["data"].get(key), key)
+    def walk(node, depth):
+        if depth > 6 or not isinstance(node, (dict, list)):
+            return
+        if isinstance(node, list):
+            for item in node:
+                if isinstance(item, dict) and item.get("path") and depth > 0:
+                    # A list nested under an already-handled file key is handled
+                    # by add(); other dict lists are scanned for nested file keys.
+                    walk(item, depth + 1)
+                else:
+                    walk(item, depth + 1)
+            return
+        for key, value in node.items():
+            if key in _FILE_REF_SKIP_KEYS:
+                continue
+            if key in FILE_REF_KEYS:
+                add(value, key)
+            elif isinstance(value, (dict, list)):
+                walk(value, depth + 1)
+
+    walk(payload, 0)
     return refs
 
 
-def resolve_path(path, files_root):
+def _search_roots(files_root, input_path=None):
+    roots = []
+    for base in (
+        files_root,
+        os.path.dirname(os.path.abspath(input_path)) if input_path else None,
+        "/input",
+        "/app",
+        os.getcwd(),
+    ):
+        if not base:
+            continue
+        base = os.path.abspath(base)
+        if base not in roots:
+            roots.append(base)
+    return roots
+
+
+def resolve_path(path, files_root, input_path=None):
+    """Resolve a referenced path across files-root/input/cwd bases.
+
+    Relative paths are tried against the files root, the input payload's
+    directory, /input, /app and cwd; a unique basename/suffix match under the
+    files root is the last resort. Missing paths are returned as an absolute
+    path under the files root so the caller reports them as unreadable.
+    """
     if os.path.isabs(path):
         return path
+    for root in _search_roots(files_root, input_path):
+        candidate = os.path.abspath(os.path.join(root, path))
+        if os.path.exists(candidate):
+            return candidate
+    # Suffix / basename search strictly inside files_root (bounded walk).
+    try:
+        root_abs = os.path.abspath(files_root or "")
+    except Exception:
+        root_abs = ""
+    if root_abs and root_abs not in ("/", os.sep) and os.path.isdir(root_abs):
+        normalized = path.replace("\\", "/").lstrip("./")
+        base = os.path.basename(normalized)
+        visited = 0
+        match = None
+        for dirpath, dirnames, filenames in os.walk(root_abs):
+            dirnames[:] = [d for d in dirnames if d not in (
+                "environment", "__pycache__", ".git", "node_modules", "output")]
+            for name in filenames:
+                visited += 1
+                if visited > 5000:
+                    break
+                full = os.path.join(dirpath, name)
+                if name == base:
+                    rel = os.path.relpath(full, root_abs).replace(os.sep, "/")
+                    if rel == normalized or rel.endswith("/" + normalized):
+                        return full
+                    if match is None:
+                        match = full
+            if visited > 5000:
+                break
+        if match:
+            return match
     return os.path.abspath(os.path.join(files_root, path))
+
+
+def _looks_like_case_payload(path):
+    """True when a JSON file is itself a case/answer payload (has case_id /
+    output_contract / queries), so a files-root scan never treats sibling case
+    files as a corpus."""
+    lower = path.lower()
+    if not lower.endswith(".json"):
+        return False
+    try:
+        if os.path.getsize(path) > 2 * 1024 * 1024:
+            return False
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            obj = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(obj, dict):
+        return False
+    case_markers = {
+        "case_id", "caseId", "output_contract", "outputContract", "queries",
+        "task", "task_md", "taskMd", "_scoring", "challenge_id", "challengeId",
+    }
+    return any(k in obj for k in case_markers)
+
+
+def discover_unlisted_files(files_root, known_paths=(), input_path=None):
+    """Scan the files root for material files not named by the payload.
+
+    Guarded: only real directories (never ``/``), bounded walk, skips hidden
+    files, environment/output/work directories, the input payload itself and
+    everything already referenced. Returns reference dicts in sorted order so
+    the fallback is deterministic.
+    """
+    try:
+        root_abs = os.path.abspath(files_root or "")
+    except Exception:
+        return []
+    if not root_abs or root_abs in ("/", os.sep) or not os.path.isdir(root_abs):
+        return []
+    known = {os.path.realpath(p) for p in known_paths if p}
+    if input_path:
+        known.add(os.path.realpath(input_path))
+    skip_dirs = {
+        ".git", "__pycache__", "environment", "output", "outputs", "run",
+        "node_modules", ".venv", "venv", "work", "tmp", "temp",
+    }
+    found = []
+    visited = 0
+    for dirpath, dirnames, filenames in os.walk(root_abs):
+        dirnames[:] = sorted(d for d in dirnames if d not in skip_dirs and not d.startswith("."))
+        for name in sorted(filenames):
+            visited += 1
+            if visited > 5000:
+                break
+            if name.startswith("."):
+                continue
+            lower = name.lower()
+            if lower in ("task.md", "resources.yaml", "readme.md", "skill.md", "submission.md"):
+                continue
+            if not lower.endswith(_MATERIAL_EXTS):
+                continue
+            full = os.path.join(dirpath, name)
+            if not os.path.isfile(full):
+                continue
+            if os.path.realpath(full) in known:
+                continue
+            if lower.endswith(".json") and _looks_like_case_payload(full):
+                continue
+            known.add(os.path.realpath(full))
+            if lower.endswith(_CORPUS_EXTS):
+                role = "corpus"
+            elif lower.endswith(".pdf"):
+                role = "material"
+            elif lower.endswith(".txt"):
+                role = "material"
+            else:
+                role = "image"
+            found.append({
+                "path": os.path.relpath(full, root_abs),
+                "role": role,
+                "label": None,
+                "kind_source": "files_root_scan",
+                "discovered_by": "files_root_scan",
+            })
+        if visited > 5000:
+            break
+    return found
+
+
+def _corpus_records_from_text(path, text):
+    """Parse a JSON / JSONL / CSV corpus file into structured records."""
+    lower = path.lower()
+    if lower.endswith(".jsonl") or lower.endswith(".ndjson"):
+        records = []
+        for line in text.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(obj, dict):
+                records.append(obj)
+            elif isinstance(obj, list):
+                records.extend(x for x in obj if isinstance(x, dict))
+        return records
+    if lower.endswith(".csv"):
+        import csv
+        import io
+        records = []
+        reader = csv.DictReader(io.StringIO(text))
+        for row in reader:
+            cleaned = {}
+            for key, value in row.items():
+                if key is None:
+                    continue
+                val = value.strip() if isinstance(value, str) else value
+                cleaned[str(key).strip()] = val if val not in ("", None) else None
+            if cleaned:
+                records.append(cleaned)
+        return records
+    # .json
+    try:
+        obj = json.loads(text)
+    except json.JSONDecodeError:
+        return []
+    if isinstance(obj, list):
+        return [x for x in obj if isinstance(x, dict)]
+    if isinstance(obj, dict):
+        inner, _ = discover_records(obj)
+        if inner:
+            return inner
+        for key in ("data", "result", "payload"):
+            if isinstance(obj.get(key), (list, dict)):
+                inner2, _ = discover_records(obj[key])
+                if inner2:
+                    return inner2
+                if isinstance(obj[key], list):
+                    rows = [x for x in obj[key] if isinstance(x, dict)]
+                    if rows:
+                        return rows
+        # A single record object (identifier/source/document/title keys).
+        recordish = ("publication_number", "application_number", "grant_number",
+                     "priority_number", "doi", "title", "source", "document_type")
+        if any(k in obj for k in recordish):
+            return [obj]
+    return []
 
 
 # ---------------------------------------------------------------------------
@@ -337,6 +607,76 @@ def _run_ocr_exe(exe, path):
     return None, version, err
 
 
+_RENDER_IMAGE_EXTS = (
+    ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".pbm", ".pgm", ".ppm",
+)
+
+
+def _run_render_exe(exe, pdf_path, outdir):
+    """Render every page of a PDF to images; return ``(images, version, err)``.
+
+    Scans each attempt's fresh subdirectory so any image files the renderer
+    produced are accepted regardless of exact naming convention.
+    """
+    version = _tool_version(exe)
+    base = os.path.basename(exe)
+    if base in ("pdftoppm", "pdftocairo"):
+        shapes = [[exe, "-png", "-r", "300", pdf_path, "{prefix}"]]
+    elif base == "gs":
+        shapes = [[exe, "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=png16m",
+                   "-r300", "-sOutputFile={prefix}-%03d.png", pdf_path]]
+    else:
+        shapes = [
+            [exe, "-png", "-r", "300", pdf_path, "{prefix}"],
+            [exe, pdf_path, "{prefix}"],
+            [exe, pdf_path, "{outdir}"],
+            [exe, pdf_path],
+            [exe, "--input", pdf_path, "--outdir", "{outdir}"],
+            [exe, "--input", pdf_path, "--output-dir", "{outdir}"],
+        ]
+    err = None
+    for index, shape in enumerate(shapes):
+        sub = os.path.join(outdir, "try%d" % index)
+        os.makedirs(sub, exist_ok=True)
+        prefix = os.path.join(sub, "page")
+        argv = [a.replace("{prefix}", prefix).replace("{outdir}", sub) for a in shape]
+        try:
+            proc = subprocess.run(argv, capture_output=True, timeout=180, cwd=sub)
+        except Exception as exc:
+            err = "error: %s" % exc
+            continue
+        images = []
+        for name in sorted(os.listdir(sub)):
+            full = os.path.join(sub, name)
+            if (name.lower().endswith(_RENDER_IMAGE_EXTS)
+                    and os.path.isfile(full) and os.path.getsize(full) > 0):
+                images.append(full)
+        if images:
+            return images, version, None
+        if proc.returncode != 0:
+            stderr = (proc.stderr or b"").decode("utf-8", "replace").strip()
+            if stderr:
+                err = "exit %d: %s" % (proc.returncode, stderr[:200])
+    return [], version, err
+
+
+def _run_ocr_images(exe, images):
+    """OCR each rendered page image and join the non-empty page texts."""
+    version = None
+    err = None
+    pages = []
+    for image in images:
+        text, page_version, page_err = _run_ocr_exe(exe, image)
+        version = version or page_version
+        if text and text.strip():
+            pages.append(text.strip())
+        elif page_err:
+            err = page_err
+    if pages:
+        return "\n\n".join(pages), version, None
+    return None, version, err
+
+
 def extract_text(path, resources=None):
     """Return ``(text, engine, detail, declared_tool, basis)`` for one file.
 
@@ -408,29 +748,86 @@ def extract_text(path, resources=None):
     return None, None, "unrecognized or unreadable file", None, "unrecognized or unreadable file"
 
 
-def ocr_fallback(path, role, resources):
-    """OCR an image-only page using the declared OCR tool when present.
-
-    Honors ``environment/resources.yaml``: when ``ocr-tool`` is declared its own
-    executable is tried first, then ``tesseract``; otherwise ``tesseract`` then a
-    literal ``ocr-tool``. Honest ``None`` when no engine is available — an
-    unreadable fax is never guessed.
-    """
+def _ocr_fallback_result(path, role, resources):
+    """OCR an image-only PDF/page, rendering PDF pages to images first when a
+    render tool is declared/available. Returns a provenance dict; ``text`` is
+    ``None`` with an honest reason when no engine can read the bytes."""
     exes = _ocr_candidates(resources)
     declared_tool = _ocr_declared_tool(resources)
-    for exe in exes:
-        if not shutil.which(exe):
-            continue
-        text, version, err = _run_ocr_exe(exe, path)
-        if text and text.strip():
-            basis = ("environment/resources.yaml declares %s; resolved to executable %s"
-                     % (declared_tool, exe)) if declared_tool else \
-                    "executable %s (not declared; fallback)" % exe
-            return text, exe, version or "ocr engine", declared_tool, basis
-    return (None, None,
-            "ocr-tool/tesseract unavailable; image-only fax left unread (honest null, not fabricated)",
-            declared_tool,
-            "no OCR engine available among %s" % ", ".join(exes))
+    render_exes = _render_candidates(resources)
+    render_declared = _render_declared_tool(resources)
+    is_pdf = _read_head(path, 8).startswith(b"%PDF")
+    attempts = []
+
+    def direct():
+        for exe in exes:
+            if not shutil.which(exe):
+                continue
+            text, version, err = _run_ocr_exe(exe, path)
+            if text and text.strip():
+                basis = (("environment/resources.yaml declares %s; resolved to executable %s"
+                          % (declared_tool, exe)) if declared_tool
+                         else "executable %s (not declared; fallback)" % exe)
+                return {"text": text, "engine": exe, "detail": version or "ocr engine",
+                        "declared_tool": declared_tool, "basis": basis,
+                        "render_engine": None, "rendered_pages": 0}
+            attempts.append("%s direct: %s" % (exe, err or "no text"))
+        return None
+
+    def rendered():
+        if not is_pdf:
+            return None
+        for render_exe in render_exes:
+            if not shutil.which(render_exe):
+                continue
+            with tempfile.TemporaryDirectory() as tmp:
+                images, rversion, rerr = _run_render_exe(render_exe, path, tmp)
+                if not images:
+                    attempts.append("%s render: %s" % (render_exe, rerr or "no images"))
+                    continue
+                for exe in exes:
+                    if not shutil.which(exe):
+                        continue
+                    text, version, err = _run_ocr_images(exe, images)
+                    if text and text.strip():
+                        if declared_tool:
+                            basis = ("environment/resources.yaml declares %s; rendered %d "
+                                     "page(s) with %s then OCR via %s"
+                                     % (declared_tool, len(images), render_exe, exe))
+                        else:
+                            basis = ("rendered %d page(s) with %s then OCR via %s "
+                                     "(not declared; fallback)"
+                                     % (len(images), render_exe, exe))
+                        return {"text": text, "engine": exe,
+                                "detail": "%s; rendered via %s" % (version or "ocr engine", render_exe),
+                                "declared_tool": declared_tool, "basis": basis,
+                                "render_engine": render_exe, "rendered_pages": len(images),
+                                "render_detail": rversion or "render engine"}
+                    attempts.append("%s ocr after %s: %s"
+                                    % (exe, render_exe, err or "no text"))
+        return None
+
+    steps = [rendered, direct] if (is_pdf and render_declared) else [direct, rendered]
+    for step in steps:
+        result = step()
+        if result:
+            return result
+    reason = ("ocr-tool/tesseract unavailable; image-only fax left unread "
+              "(honest null, not fabricated)")
+    if attempts:
+        reason += " (attempts: %s)" % "; ".join(attempts[:6])
+    return {"text": None, "engine": None, "detail": reason,
+            "declared_tool": declared_tool,
+            "basis": "no OCR/render engine produced text among ocr=%s render=%s"
+                     % (", ".join(exes), ", ".join(render_exes) if is_pdf else "n/a"),
+            "render_engine": None, "rendered_pages": 0}
+
+
+def ocr_fallback(path, role, resources):
+    """Compatibility wrapper returning ``(text, engine, detail, declared_tool, basis)``."""
+    result = _ocr_fallback_result(path, role, resources)
+    return (result["text"], result["engine"], result["detail"],
+            result["declared_tool"], result["basis"])
 
 
 # ---------------------------------------------------------------------------
@@ -709,19 +1106,38 @@ def _attach_claims_file_records(records):
     return [r for i, r in enumerate(records) if i not in attached]
 
 
-def ingest(payload, files_root, work_dir):
+def ingest(payload, files_root, work_dir, input_path=None, scan_unlisted=True):
     """Merge inline records with file-derived records and attach provenance."""
     resources = read_resources_yaml(files_root)
     refs = discover_file_refs(payload)
     inline_records, inline_path = discover_records(payload)
 
+    seen_paths = set()
+    for ref in refs:
+        ref["_resolved"] = resolve_path(ref["path"], files_root, input_path=input_path)
+        seen_paths.add(os.path.realpath(ref["_resolved"]))
+    if scan_unlisted:
+        unlisted = discover_unlisted_files(files_root, seen_paths, input_path=input_path)
+        for ref in unlisted:
+            resolved = resolve_path(ref["path"], files_root, input_path=input_path)
+            real = os.path.realpath(resolved)
+            if real in seen_paths:
+                continue
+            ref["_resolved"] = resolved
+            refs.append(ref)
+            seen_paths.add(real)
+
     file_records = []
     file_ingest = []
     uncertainties = []
+    unlisted_count = 0
+    corpus_file_count = 0
 
     today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
     for ref in refs:
-        path = resolve_path(ref["path"], files_root)
+        path = ref.get("_resolved") or resolve_path(ref["path"], files_root, input_path=input_path)
+        if ref.get("discovered_by") == "files_root_scan":
+            unlisted_count += 1
         byte_size = None
         try:
             byte_size = os.path.getsize(path)
@@ -733,6 +1149,7 @@ def ingest(payload, files_root, work_dir):
             "referenced_as": ref["path"],
             "role": ref["role"],
             "label": ref["label"],
+            "discovered_by": ref.get("discovered_by", "payload_reference"),
             "byte_size": byte_size,
             "extraction_engine": engine,
             "extraction_detail": detail,
@@ -740,19 +1157,24 @@ def ingest(payload, files_root, work_dir):
             "engine_selection_basis": basis,
         }
         if not text or not text.strip():
-            ocr_text, ocr_engine, ocr_detail, ocr_declared, ocr_basis = ocr_fallback(path, ref["role"], resources)
+            ocr = _ocr_fallback_result(path, ref["role"], resources)
+            ocr_text = ocr.get("text")
             if ocr_text and ocr_text.strip():
-                text, engine, detail = ocr_text, ocr_engine, ocr_detail
+                text, engine, detail = ocr_text, ocr.get("engine"), ocr.get("detail")
                 entry["extraction_engine"] = engine
                 entry["extraction_detail"] = detail
-                entry["declared_tool"] = ocr_declared
-                entry["engine_selection_basis"] = ocr_basis
+                entry["declared_tool"] = ocr.get("declared_tool")
+                entry["engine_selection_basis"] = ocr.get("basis")
+                entry["render_engine"] = ocr.get("render_engine")
+                entry["rendered_pages"] = ocr.get("rendered_pages", 0)
+                if ocr.get("render_engine"):
+                    entry["render_detail"] = ocr.get("render_detail")
             else:
                 entry["parsed_record"] = None
                 entry["unreadable"] = True
-                entry["declared_tool"] = ocr_declared
-                entry["engine_selection_basis"] = ocr_basis
-                reason = (ocr_detail or detail or "unknown")
+                entry["declared_tool"] = ocr.get("declared_tool")
+                entry["engine_selection_basis"] = ocr.get("basis")
+                reason = (ocr.get("detail") or detail or "unknown")
                 uncertainties.append(
                     "file unreadable, left null rather than guessed: %s (%s)" % (path, reason))
                 file_ingest.append(entry)
@@ -760,6 +1182,35 @@ def ingest(payload, files_root, work_dir):
         entry["unreadable"] = False
         entry["text_chars"] = len(text)
         role_l = (ref["role"] or "").lower()
+        lower = path.lower()
+        parsed_records = None
+        if lower.endswith(_CORPUS_EXTS):
+            parsed_records = _corpus_records_from_text(path, text)
+            corpus_file_count += 1
+            entry["role"] = "corpus"
+            entry["parsed_record_count"] = len(parsed_records)
+            if not parsed_records:
+                entry["unreadable"] = True
+                entry["parsed_record"] = None
+                uncertainties.append(
+                    "corpus file contained no parseable records, left null rather than guessed: %s" % path)
+                file_ingest.append(entry)
+                continue
+            for rec in parsed_records:
+                if not isinstance(rec, dict):
+                    continue
+                rec["ocred_from"] = path
+                if not isinstance(rec.get("source"), dict):
+                    rec["source"] = {
+                        "name": "case corpus file: " + os.path.basename(path),
+                        "version": (detail or engine or "plain-text"),
+                        "query_date": today,
+                    }
+                rec["_file_role"] = "corpus"
+                file_records.append(rec)
+            entry["parsed_record"] = parsed_records[0] if len(parsed_records) == 1 else None
+            file_ingest.append(entry)
+            continue
         if "claim" in role_l:
             rec = parse_claims_record(text, entry)
         elif _looks_like_paper(ref["role"], text):
@@ -775,6 +1226,7 @@ def ingest(payload, files_root, work_dir):
         }
         rec["_file_role"] = ref["role"]
         entry["parsed_record"] = rec
+        entry["parsed_record_count"] = 1
         file_ingest.append(entry)
         file_records.append(rec)
 
@@ -795,6 +1247,9 @@ def ingest(payload, files_root, work_dir):
         "declared_tools_used": sorted({
             f["declared_tool"] for f in file_ingest if f.get("declared_tool")}),
         "engine_selection_policy": "declared-tool-first",
+        "discovery_policy": "payload_file_refs_then_bounded_files_root_scan",
+        "unlisted_file_count": unlisted_count,
+        "corpus_file_count": corpus_file_count,
     }
     if uncertainties:
         existing = out.get("uncertainty")
@@ -816,7 +1271,7 @@ def main(argv=None):
     except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         payload = {"uncertainty": ["ingest could not read the case payload: %s" % exc]}
 
-    out = ingest(payload, args.files_root, args.work)
+    out = ingest(payload, args.files_root, args.work, input_path=args.input)
     dump_json(out, args.out)
     fi = out.get("_file_ingest", {})
     print("ingested -> %s (records=%d files=%d file_records=%d unreadable=%d resources_yaml=%s)" % (

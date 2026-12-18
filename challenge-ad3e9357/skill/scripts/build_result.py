@@ -16,6 +16,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import sys
 
 from common import (
@@ -29,6 +30,7 @@ from common import (
     evaluate_legal_status,
     extract_identifiers,
     load_json,
+    normalize_identifier,
 )
 from build_query import annotate_query_entries, route_candidates  # noqa: E402
 from resolve_family import resolve
@@ -52,6 +54,11 @@ CONTRACT_MAP = {
     "source_authorization": "source_authorization",
     "family": "family_diagnostics",
     "families": "family_diagnostics",
+    "risk_summary": "risk_summary",
+    "risk": "risk_summary",
+    "citation_relations": "citation_diagnostics",
+    "citation_diagnostics": "citation_diagnostics",
+    "ingest_provenance": "ingest_provenance",
 }
 
 
@@ -304,6 +311,324 @@ def _relevance(record, index):
     }
 
 
+def _risk_assessment(status, source, identifiers, family, legal, relevance, claim):
+    """Deterministic, evidence-derived review-priority grade for one candidate.
+
+    The grade never decides relevance or replaces human judgment; it only
+    surfaces, in a stable order, which checks a reviewer should perform first.
+    """
+    factors = []
+
+    def add(code, severity, detail):
+        factors.append({"code": code, "severity": severity, "detail": detail})
+
+    if status == "permission_denied":
+        add("source_permission_denied", "high",
+            "record comes from a source without display authorization; not fetched or displayed")
+    if claim.get("overreach_flag"):
+        add("claim_without_locator", "high",
+            "claim text lacks a source locator; flag as potential scope overreach before reliance")
+    has_identifier = any(
+        isinstance(identifiers.get(field), dict)
+        for field in ("publication_number", "application_number", "grant_number", "priority_number")
+    )
+    if not has_identifier:
+        add("no_identifier", "high",
+            "no publication/application/grant/priority identifier found in the supplied record")
+    if legal.get("value") == "conflict":
+        add("legal_status_conflict", "high",
+            "supplied legal-status observations conflict; resolve against the official register")
+    elif legal.get("evidence_tier") == "secondary_unverified":
+        add("legal_status_secondary_only", "medium",
+            "legal status comes from a secondary source and is not assertable as fact")
+    elif legal.get("value") == "unknown":
+        add("legal_status_not_confirmed", "low",
+            "official legal status is not confirmed in the supplied evidence")
+    tier = source.get("authorization_tier")
+    if tier == "unknown":
+        add("source_authorization_unknown", "medium",
+            "source authorization is unknown; fail-closed review required")
+    elif tier == "yellow":
+        add("source_field_scope_limited", "medium",
+            "source is restricted; only explicitly licensed fields may be displayed")
+    elif tier == "red":
+        add("source_authorization_denied", "high", source.get("tier_reason") or "source not authorized")
+    if family.get("scope_unknown"):
+        add("family_scope_unknown", "medium",
+            "family membership is not resolved beyond observed links; verify on official register")
+    for field, norm in identifiers.items():
+        if field == "_alias_sources" or not isinstance(norm, dict):
+            continue
+        if norm.get("flags"):
+            add("identifier_flag_" + field, "medium",
+                "%s flagged: %s" % (field, ", ".join(str(f) for f in norm["flags"])))
+    if source.get("library") is None:
+        add("source_library_missing", "medium", "source library not identified in the supplied record")
+    if source.get("query_date") is None:
+        add("query_date_missing", "medium", "query date missing; result cannot be time-anchored")
+    if relevance.get("rationale") is None:
+        add("relevance_rationale_missing", "medium", "no relevance rationale supplied")
+    if (claim.get("version_count") or 0) > 1:
+        add("multiple_claim_versions", "low",
+            "multiple claim versions retained separately (%d versions)" % claim.get("version_count"))
+
+    if any(f["severity"] == "high" for f in factors):
+        grade = "high"
+    elif any(f["severity"] == "medium" for f in factors):
+        grade = "medium"
+    else:
+        grade = "low"
+
+    actions = []
+    seen_actions = set()
+
+    def action(text):
+        if text not in seen_actions:
+            seen_actions.add(text)
+            actions.append(text)
+
+    code_set = {f["code"] for f in factors}
+    if "source_permission_denied" in code_set or "source_authorization_denied" in code_set:
+        action("do not fetch or display this source; confirm authorization before any use")
+    if "claim_without_locator" in code_set:
+        action("verify claim text against its original source locator before relying on claim scope")
+    if "no_identifier" in code_set:
+        action("read the original document to confirm publication/application/grant/priority numbers")
+    if "legal_status_conflict" in code_set:
+        action("resolve the conflicting legal-status observations against the official register")
+    if "legal_status_secondary_only" in code_set or "legal_status_not_confirmed" in code_set:
+        action("confirm current legal status on the official register (not asserted here)")
+    if "source_authorization_unknown" in code_set:
+        action("confirm source authorization basis before displaying fields")
+    if "source_field_scope_limited" in code_set:
+        action("check licensed field scope; restricted claim/citation text stays withheld unless permitted")
+    if "family_scope_unknown" in code_set:
+        action("verify family membership and equal-scope assumptions on the official register")
+    if any(str(c).startswith("identifier_flag_") for c in code_set):
+        action("verify identifier characters against the original facsimile/document (preserve OCR boundary flags)")
+    if "source_library_missing" in code_set or "query_date_missing" in code_set:
+        action("complete source library/version/query-date provenance before citing")
+    if "relevance_rationale_missing" in code_set:
+        action("record an observable relevance rationale before inclusion")
+    return {
+        "risk_grade": grade,
+        "risk_factors": factors,
+        "human_review_recommended": grade in ("high", "medium"),
+        "review_actions": actions,
+    }
+
+
+_DOI_RE = re.compile(r"\b10\.\d{4,9}/[^\s\"'<>]+", re.IGNORECASE)
+_CITATION_OUT_KEYS = (
+    "references", "cited_references", "backward_citations", "citations",
+    "citation_references",
+)
+_CITATION_IN_KEYS = (
+    "cited_by", "forward_citations", "citing", "citing_documents",
+    "citation_of_this",
+)
+
+
+def _citation_direction(key, entry):
+    if isinstance(entry, dict):
+        declared = _text(entry.get("direction") or entry.get("relation") or entry.get("type"))
+        if declared:
+            declared_l = declared.lower()
+            if declared_l in ("cited_by", "cited-by", "forward", "forward_citation", "citing"):
+                return "cited_by"
+            if declared_l in ("cites", "cite", "backward", "backward_citation", "reference"):
+                return "cites"
+    return "cited_by" if key in _CITATION_IN_KEYS else "cites"
+
+
+def _citation_target(entry):
+    if isinstance(entry, str):
+        raw = entry.strip()
+        return {"raw": raw} if raw else None
+    if isinstance(entry, dict):
+        raw = _text(
+            entry.get("publication_number") or entry.get("number") or entry.get("identifier")
+            or entry.get("id") or entry.get("doi") or entry.get("target") or entry.get("locator")
+            or entry.get("url")
+        )
+        if not raw:
+            return None
+        return {
+            "raw": raw,
+            "title": _text(entry.get("title")),
+            "locator": _text(entry.get("locator") or entry.get("url")),
+            "context": _text(entry.get("context") or entry.get("sentence") or entry.get("cited_for")
+                             or entry.get("notes")),
+            "declared_relation": _text(entry.get("document_type") or entry.get("lane")
+                                       or entry.get("target_lane")),
+        }
+    return None
+
+
+def _normalize_citation_target(raw):
+    """Classify a citation target as patent number or DOI/technical literature."""
+    text = str(raw).strip()
+    doi_match = _DOI_RE.search(text)
+    if doi_match:
+        doi = doi_match.group(0).rstrip(".,;:]) ").lower()
+        return doi, "technical_literature"
+    if text.lower().startswith("https://doi.org/") or text.lower().startswith("http://doi.org/"):
+        return text.rstrip("/").rsplit("/", 1)[-1].lower(), "technical_literature"
+    if re.match(r"^\s*(?:WO|US|EP|JP|CN|KR|GB|DE|FR|CA|AU|IN|RU|BR|TW)\s*[0-9]", text, re.IGNORECASE):
+        norm = normalize_identifier(text)
+        if norm.get("normalized") and "unparseable_identifier" not in (norm.get("flags") or []):
+            return norm["normalized"], "patent"
+        return text, "patent"
+    norm = normalize_identifier(text)
+    if norm.get("normalized") and "unparseable_identifier" not in (norm.get("flags") or []):
+        return norm["normalized"], "patent"
+    return text.lower(), "unknown"
+
+
+def _candidate_match_index(records, candidates):
+    """Map normalized identifiers / DOIs to candidate ids for citation matching."""
+    index = {}
+    for record, candidate in zip(records, candidates):
+        cid = candidate["candidate_id"]
+        ids = candidate.get("identifiers") or {}
+        for field, norm in ids.items():
+            if field == "_alias_sources" or not isinstance(norm, dict):
+                continue
+            if norm.get("normalized"):
+                index.setdefault(norm["normalized"], cid)
+        if isinstance(record, dict):
+            for key in ("doi", "locator", "url"):
+                val = _text(record.get(key))
+                if not val:
+                    continue
+                m = _DOI_RE.search(val)
+                if m:
+                    index.setdefault(m.group(0).rstrip(".,;:]) ").lower(), cid)
+                index.setdefault(val.rstrip("/").lower(), cid)
+    return index
+
+
+def _citation_relations(record, match_index):
+    """Extract citation relations explicitly reported by the supplied record.
+
+    Only evidence already present in the record is surfaced; no external
+    citation graph is queried and non-observed links are marked as such.
+    """
+    relations = []
+    if not isinstance(record, dict):
+        return relations
+    for key in _CITATION_OUT_KEYS + _CITATION_IN_KEYS:
+        value = record.get(key)
+        if value is None:
+            continue
+        entries = value if isinstance(value, list) else [value]
+        for entry in entries:
+            target = _citation_target(entry)
+            if not target:
+                continue
+            direction = _citation_direction(key, entry)
+            norm, lane = _normalize_citation_target(target["raw"])
+            matched = match_index.get(norm)
+            relations.append({
+                "relation": direction,
+                "target_identifier": target["raw"],
+                "target_normalized": norm,
+                "target_lane": lane,
+                "target_title": target.get("title"),
+                "target_locator": target.get("locator"),
+                "evidence_context": target.get("context"),
+                "observed_in_supplied_corpus": bool(matched),
+                "matched_candidate_id": matched,
+                "source_field": key,
+            })
+    return relations
+
+
+def _risk_summary(candidates):
+    counts = {"high": 0, "medium": 0, "low": 0}
+    by_grade = {"high": [], "medium": [], "low": []}
+    for candidate in candidates:
+        grade = candidate.get("risk_grade", "low")
+        counts[grade] = counts.get(grade, 0) + 1
+        by_grade.setdefault(grade, []).append(candidate["candidate_id"])
+    return {
+        "counts": counts,
+        "by_grade": by_grade,
+        "human_review_recommended": [
+            c["candidate_id"] for c in candidates if c.get("human_review_recommended")
+        ],
+        "basis": "deterministic per-candidate review priority derived only from recorded evidence; grades flag review effort, not relevance or legal conclusions",
+    }
+
+
+def _citation_diagnostics(candidates):
+    relation_count = 0
+    by_relation = {"cites": 0, "cited_by": 0}
+    candidates_with = []
+    unresolved = []
+    for candidate in candidates:
+        relations = candidate.get("citation_relations") or []
+        if relations:
+            candidates_with.append(candidate["candidate_id"])
+        for rel in relations:
+            relation_count += 1
+            by_relation[rel["relation"]] = by_relation.get(rel["relation"], 0) + 1
+            if not rel.get("observed_in_supplied_corpus"):
+                if rel["target_identifier"] not in unresolved:
+                    unresolved.append(rel["target_identifier"])
+    return {
+        "relation_count": relation_count,
+        "by_relation": by_relation,
+        "candidates_with_relations": candidates_with,
+        "unresolved_targets": unresolved,
+        "note": "citation links reflect only relations explicitly reported by supplied records; no external citation graph was queried and forward/backward coverage is not exhaustive",
+    }
+
+
+def _ingest_provenance(payload):
+    if not isinstance(payload, dict) or not isinstance(payload.get("_file_ingest"), dict):
+        return None
+    fi = payload["_file_ingest"]
+    resources = fi.get("resources") if isinstance(fi.get("resources"), dict) else {}
+    files = []
+    for entry in fi.get("files") or []:
+        if not isinstance(entry, dict):
+            continue
+        files.append({
+            "path": entry.get("path"),
+            "referenced_as": entry.get("referenced_as"),
+            "role": entry.get("role"),
+            "discovered_by": entry.get("discovered_by"),
+            "byte_size": entry.get("byte_size"),
+            "extraction_engine": entry.get("extraction_engine"),
+            "extraction_detail": entry.get("extraction_detail"),
+            "declared_tool": entry.get("declared_tool"),
+            "engine_selection_basis": entry.get("engine_selection_basis"),
+            "render_engine": entry.get("render_engine"),
+            "rendered_pages": entry.get("rendered_pages"),
+            "text_chars": entry.get("text_chars"),
+            "unreadable": entry.get("unreadable"),
+            "parsed_record_count": entry.get("parsed_record_count"),
+            "parsed_record": entry.get("parsed_record") if isinstance(entry.get("parsed_record"), dict) else None,
+        })
+    return {
+        "schema": fi.get("schema"),
+        "resources_yaml_found": bool(resources.get("found")),
+        "resources_yaml_path": resources.get("path"),
+        "declared_tools": resources.get("tool_mentions") or [],
+        "files": files,
+        "file_record_count": fi.get("file_record_count"),
+        "inline_record_count": fi.get("inline_record_count"),
+        "inline_record_path": fi.get("inline_record_path"),
+        "unreadable_file_count": fi.get("unreadable_file_count"),
+        "unlisted_file_count": fi.get("unlisted_file_count", 0),
+        "corpus_file_count": fi.get("corpus_file_count", 0),
+        "declared_tools_used": fi.get("declared_tools_used") or [],
+        "engine_selection_policy": fi.get("engine_selection_policy"),
+        "discovery_policy": fi.get("discovery_policy"),
+    }
+
+
 def build_candidate(index, record, family_row, payload):
     identifiers = extract_identifiers(record)
     locator = _text(record.get("locator") or record.get("source_locator") or record.get("url"))
@@ -397,6 +722,17 @@ def build_candidate(index, record, family_row, payload):
         decision = "include"
         reasons = ["source tier is authorized-open"]
 
+    family_block = {
+        "family_id": family_row["family_id"],
+        "family_scope": family_row["family_scope"],
+        "family_evidence": family_row["family_evidence"],
+        "members_observed": family_row["members_observed"],
+        "family_confidence": family_row["family_confidence"],
+        "scope_unknown": family_row["scope_unknown"],
+        "human_review": family_row["human_review"],
+    }
+    risk = _risk_assessment(status, source, identifiers, family_block, legal, relevance, claim)
+
     return {
         "candidate_id": "C%04d" % (index + 1),
         "record_locator": "%s[%d]" % ("records", index),
@@ -405,17 +741,14 @@ def build_candidate(index, record, family_row, payload):
         "query": query,
         "relevance": relevance,
         "document_lane": lane,
-        "family": {
-            "family_id": family_row["family_id"],
-            "family_scope": family_row["family_scope"],
-            "family_evidence": family_row["family_evidence"],
-            "members_observed": family_row["members_observed"],
-            "family_confidence": family_row["family_confidence"],
-            "scope_unknown": family_row["scope_unknown"],
-            "human_review": family_row["human_review"],
-        },
+        "family": family_block,
         "legal_status": legal,
         "claim_scope": claim,
+        "risk_grade": risk["risk_grade"],
+        "risk_factors": risk["risk_factors"],
+        "human_review_recommended": risk["human_review_recommended"],
+        "review_actions": risk["review_actions"],
+        "citation_relations": [],
         "screening": {"decision": decision, "reasons": reasons},
         "status": status,
         "uncertainty": uncertainty,
@@ -508,6 +841,15 @@ def build_result(payload, measured_at=None):
         candidate["matched_queries"] = route["query_ids"]
         candidate["query_match_basis"] = route["basis"]
 
+    # Citation relations explicitly reported by the supplied records (never an
+    # external citation graph; unobserved targets are marked as such).
+    match_index = _candidate_match_index(records, candidates)
+    for candidate, record in zip(candidates, records):
+        candidate["citation_relations"] = _citation_relations(record, match_index)
+    risk_summary = _risk_summary(candidates)
+    citation_diagnostics = _citation_diagnostics(candidates)
+    ingest_provenance = _ingest_provenance(payload)
+
     evidence = []
     for candidate in candidates:
         evidence.append(
@@ -526,6 +868,8 @@ def build_result(payload, measured_at=None):
                 },
                 "family_evidence": candidate["family"]["family_evidence"],
                 "legal_status_evidence_tier": candidate["legal_status"]["evidence_tier"],
+                "risk_grade": candidate["risk_grade"],
+                "citation_relation_count": len(candidate.get("citation_relations") or []),
                 "uncertainty": candidate["uncertainty"],
             }
         )
@@ -575,6 +919,8 @@ def build_result(payload, measured_at=None):
                 "labelled family scope with deterministic, evidence-only rules",
                 "evaluated legal-status evidence without asserting unknown status as fact",
                 "produced a per-candidate evidence matrix",
+                "assigned deterministic evidence-derived risk grades and review actions",
+                "recorded citation relations only where explicitly reported by supplied records",
             ],
             "not_completed": [
                 "no new retrieval was performed against an external database by this offline builder",
@@ -590,11 +936,16 @@ def build_result(payload, measured_at=None):
         "query_trace": query_trace,
         "query_plan": query_plan,
         "family_diagnostics": family_diag,
+        "risk_summary": risk_summary,
+        "citation_diagnostics": citation_diagnostics,
+        "ingest_provenance": ingest_provenance,
         "source_authorization": source_authorization,
         "uncertainty": uncertainty,
         "change_log": [
             "initial structured result produced by build_result.py",
             "query trace deduplicated by complete query record while preserving first-seen order",
+            "deterministic per-candidate risk_grade/review_actions derived only from recorded evidence",
+            "citation relations extracted only from relations explicitly reported by supplied records",
             "no field fabricated; missing evidence recorded as null plus uncertainty",
         ],
         "limits": [

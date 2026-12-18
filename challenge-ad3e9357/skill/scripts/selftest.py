@@ -28,10 +28,15 @@ from common import normalize_identifier  # noqa: E402
 from ingest_files import (  # noqa: E402
     _ocr_candidates,
     _ocr_declared_tool,
+    _render_candidates,
+    _render_declared_tool,
+    discover_file_refs,
+    discover_unlisted_files,
     ingest,
     read_resources_yaml,
 )
 from render_preview import render  # noqa: E402
+from run_pipeline import run as run_pipeline  # noqa: E402
 
 PASS, FAIL = [], []
 
@@ -644,6 +649,16 @@ def test_declared_tool_ordering():
     check("engine.ocr_candidates_fallback",
           _ocr_candidates(res_none) == ["tesseract", "ocr-tool"], _ocr_candidates(res_none))
     check("engine.ocr_declared_name_none", _ocr_declared_tool(res_none) is None)
+    res_render = {"tool_mentions": ["ocr-tool", "pdf-text-tool", "pdf-render-tool"]}
+    check("engine.render_candidates_declared_first",
+          _render_candidates(res_render)[:2] == ["pdf-render-tool", "pdftoppm"],
+          _render_candidates(res_render))
+    check("engine.render_declared_name",
+          _render_declared_tool(res_render) == "pdf-render-tool")
+    check("engine.render_candidates_fallback",
+          _render_candidates(res_none) == ["pdftoppm", "pdftocairo", "gs"],
+          _render_candidates(res_none))
+    check("engine.render_declared_name_none", _render_declared_tool(res_none) is None)
 
 
 def test_declared_ocr_tool_preferred():
@@ -681,6 +696,53 @@ def test_declared_ocr_tool_preferred():
         check("engine.ocr_one_record", fi["file_record_count"] == 1, fi)
         check("engine.ocr_pub_parsed",
               any("999999" in (r.get("publication_number") or "") for r in out["records"]),
+              [r.get("publication_number") for r in out["records"]])
+
+
+def test_declared_render_tool_preferred():
+    with tempfile.TemporaryDirectory() as tmp:
+        env_dir = os.path.join(tmp, "environment")
+        os.makedirs(env_dir)
+        with open(os.path.join(env_dir, "resources.yaml"), "w", encoding="utf-8") as handle:
+            handle.write("tools:\n  - pdf-text-tool\n  - pdf-render-tool\n  - ocr-tool\n")
+        bindir = os.path.join(tmp, "bin")
+        os.makedirs(bindir)
+        _write_executable(os.path.join(bindir, "pdf-render-tool"),
+                          "#!/bin/sh\n"
+                          "if [ \"$1\" = \"-v\" ]; then echo 'mock-render 1.0'; exit 0; fi\n"
+                          "for last; do :; done\n"
+                          "printf 'PNG' > \"${last}-1.png\"\n")
+        _write_executable(os.path.join(bindir, "ocr-tool"),
+                          "#!/bin/sh\n"
+                          "if [ \"$1\" = \"-v\" ]; then echo 'mock-ocr 1.0'; exit 0; fi\n"
+                          "case \"$1\" in *.pdf) exit 1;; esac\n"
+                          "if [ $# -ge 2 ]; then\n"
+                          "  printf '(10) US 2021/555555 A1\\n(54) RENDERED OCR TITLE\\n' > \"$2.txt\"\n"
+                          "else\n"
+                          "  printf '(10) US 2021/555555 A1\\n(54) RENDERED OCR TITLE\\n'\n"
+                          "fi\n")
+        pdf = os.path.join(tmp, "scan.pdf")
+        _write_image_only_pdf(pdf)
+        payload = {"case_id": "SYNTHETIC-RENDER-OCR-0001",
+                   "files": [{"path": pdf, "kind": "uspto_facsimile"}]}
+        old_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = bindir + os.pathsep + old_path
+        try:
+            out = ingest(payload, tmp, tmp)
+        finally:
+            os.environ["PATH"] = old_path
+        fi = out["_file_ingest"]
+        f0 = fi["files"][0] if fi["files"] else {}
+        check("engine.render_engine", f0.get("render_engine") == "pdf-render-tool", f0)
+        check("engine.rendered_pages", f0.get("rendered_pages") == 1, f0)
+        check("engine.render_ocr_engine", f0.get("extraction_engine") == "ocr-tool", f0)
+        check("engine.render_ocr_tool", f0.get("declared_tool") == "ocr-tool", f0)
+        check("engine.render_basis",
+              "rendered" in (f0.get("engine_selection_basis") or ""),
+              f0.get("engine_selection_basis"))
+        check("engine.render_one_record", fi["file_record_count"] == 1, fi)
+        check("engine.render_pub_parsed",
+              any("555555" in (r.get("publication_number") or "") for r in out["records"]),
               [r.get("publication_number") for r in out["records"]])
 
 
@@ -740,6 +802,216 @@ def test_query_classification_and_routing():
     check("route.basis_recorded", any("number" in b for b in c1["query_match_basis"]), c1["query_match_basis"])
 
 
+def test_auto_ingest_nonstandard_key():
+    with tempfile.TemporaryDirectory() as tmp:
+        nested = os.path.join(tmp, "nested")
+        os.makedirs(nested)
+        pdf = os.path.join(nested, "facsimile.pdf")
+        _write_text_pdf(pdf, [
+            "(10) US 2020/0555555 A1",
+            "(54) AUTO INGEST FACTS",
+            "(57) A device read from the actual file bytes.",
+        ])
+        payload = {
+            "case_id": "SYNTHETIC-AUTO-0001",
+            "output_contract": ["case_id", "candidates", "evidence", "ingest_provenance"],
+            "input_files": [{"path": "nested/facsimile.pdf", "kind": "uspto_facsimile"}],
+        }
+        refs = discover_file_refs(payload)
+        check("auto.refs_nested_key_discovered",
+              len(refs) == 1 and refs[0]["path"] == "nested/facsimile.pdf", refs)
+        in_path = os.path.join(tmp, "case.json")
+        out_path = os.path.join(tmp, "out", "result.json")
+        with open(in_path, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle)
+        result, _ = run_pipeline(in_path, out_path, None)
+        prov = result.get("ingest_provenance")
+        check("auto.provenance_present", isinstance(prov, dict), prov)
+        if not _has_text_tool():
+            check("auto.unreadable_honest",
+                  prov and prov.get("unreadable_file_count") == 1, prov)
+            return
+        check("auto.file_record_ingested", prov and prov.get("file_record_count") == 1, prov)
+        check("auto.candidate_built_from_bytes",
+              any("555555" in json.dumps(c.get("identifiers")) for c in result["candidates"]),
+              [c.get("identifiers") for c in result["candidates"]])
+        check("auto.engine_provenance_recorded",
+              all(f.get("byte_size") and f.get("extraction_engine") for f in prov["files"]),
+              prov["files"])
+
+
+def test_auto_ingest_unlisted_scan():
+    with tempfile.TemporaryDirectory() as tmp:
+        fax = os.path.join(tmp, "facsimile_scan.pdf")
+        _write_text_pdf(fax, ["(10) WO 2021/077777 A1", "(54) UNLISTED SCAN FACTS"])
+        env_dir = os.path.join(tmp, "environment")
+        os.makedirs(env_dir)
+        with open(os.path.join(env_dir, "resources.yaml"), "w", encoding="utf-8") as handle:
+            handle.write("tools:\n  - pdf-text-tool\n")
+        out_dir = os.path.join(tmp, "output")
+        os.makedirs(out_dir)
+        # An output side artifact must not be scanned as an input material.
+        _write_text_pdf(os.path.join(out_dir, "old_result.pdf"), ["(10) US 2020/0123123 A1"])
+        # A sibling case/answer payload must never be scanned as a corpus file.
+        with open(os.path.join(tmp, "other_case.json"), "w", encoding="utf-8") as handle:
+            json.dump({"case_id": "OTHER", "records": [{"publication_number": "US 2020/0990000 A1"}]}, handle)
+        unlisted = discover_unlisted_files(tmp, [])
+        names = [r["path"] for r in unlisted]
+        check("scan.unlisted_found", names == ["facsimile_scan.pdf"], names)
+        payload = {
+            "case_id": "SYNTHETIC-SCAN-0001",
+            "output_contract": ["case_id", "candidates", "ingest_provenance"],
+            "queries": [{"query_id": "Q1", "lane": "patent", "string": "WO 2021/077777",
+                         "date": "2026-12-02", "source": "reg"}],
+        }
+        in_path = os.path.join(tmp, "case.json")
+        out_path = os.path.join(tmp, "out", "result.json")
+        with open(in_path, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle)
+        result, _ = run_pipeline(in_path, out_path, None, files_root=tmp)
+        prov = result.get("ingest_provenance")
+        check("scan.provenance_present", isinstance(prov, dict), prov)
+        check("scan.unlisted_count_recorded",
+              prov and prov.get("unlisted_file_count") == 1, prov)
+        check("scan.discovered_by_recorded",
+              prov and prov["files"] and prov["files"][0].get("discovered_by") == "files_root_scan",
+              prov and prov.get("files"))
+        if not _has_text_tool():
+            check("scan.unreadable_honest",
+                  prov and prov.get("unreadable_file_count") == 1, prov)
+            return
+        check("scan.candidate_from_unlisted_bytes",
+              any("2021077777" in json.dumps(c.get("identifiers")) for c in result["candidates"]),
+              [c.get("identifiers") for c in result["candidates"]])
+
+
+def test_corpus_file_ingest():
+    with tempfile.TemporaryDirectory() as tmp:
+        corpus = os.path.join(tmp, "corpus.json")
+        records = [
+            {"publication_number": "US 2020/0333333 A1",
+             "source": {"name": "corpus-register", "version": "1.0",
+                        "query_date": "2026-12-02", "authorization_tier": "green"},
+             "title": "Corpus record one"},
+            {"publication_number": "EP 3 222 222 A1",
+             "source": {"name": "corpus-register", "version": "1.0",
+                        "query_date": "2026-12-02", "authorization_tier": "green"},
+             "title": "Corpus record two"},
+        ]
+        with open(corpus, "w", encoding="utf-8") as handle:
+            json.dump(records, handle)
+        payload = {
+            "case_id": "SYNTHETIC-CORPUS-0001",
+            "files": [{"path": "corpus.json", "kind": "patent_corpus"}],
+        }
+        out = ingest(payload, tmp, tmp)
+        fi = out["_file_ingest"]
+        check("corpus.file_record_count", fi["file_record_count"] == 2, fi)
+        check("corpus.count_recorded", fi.get("corpus_file_count") == 1, fi)
+        result = build_result(out)
+        check("corpus.two_candidates", len(result["candidates"]) == 2, len(result["candidates"]))
+        check("corpus.identifiers_preserved",
+              any("3222222" in json.dumps(c["identifiers"]) for c in result["candidates"]),
+              [c["identifiers"] for c in result["candidates"]])
+        check("corpus.provenance_summary",
+              isinstance(result.get("ingest_provenance"), dict)
+              and result["ingest_provenance"]["corpus_file_count"] == 1,
+              result.get("ingest_provenance"))
+
+
+def test_risk_grading_and_review_actions():
+    high_record = sample_record(
+        publication_number=None,
+        priority_number=None,
+        locator=None,
+        claim_text="A claim with no source locator at all.",
+        relevance_rationale="keyword match only",
+    )
+
+    def clean_record(pub, pri):
+        return sample_record(
+            publication_number=pub,
+            priority_number=pri,
+            legal_status={"value": "active", "source": "USPTO Patent Center",
+                          "query_date": "2026-01-15"},
+            claim_versions=[{"version": "original", "claim_number": 1,
+                             "text": "A device.", "source_locator": "page 1, line 2"}],
+            relevance_rationale="explicit matched classification H01L31/0256",
+        )
+
+    payload = {
+        "case_id": "SYNTHETIC-RISK-0001",
+        "candidates": [
+            high_record,
+            clean_record("US 2020/0444444 A1", "US 62/444,444"),
+            clean_record("US 2021/0555555 A1", "US 62/444,444"),
+        ],
+    }
+    result = build_result(payload)
+    high = result["candidates"][0]
+    check("risk.high_grade", high["risk_grade"] == "high", (high["risk_grade"], high["risk_factors"]))
+    codes = {f["code"] for f in high["risk_factors"]}
+    check("risk.high_factors", "claim_without_locator" in codes and "no_identifier" in codes, codes)
+    check("risk.high_review_recommended", high["human_review_recommended"] is True)
+    check("risk.high_actions",
+          any("claim text" in a for a in high["review_actions"]), high["review_actions"])
+    low = result["candidates"][1]
+    check("risk.low_grade", low["risk_grade"] == "low", (low["risk_grade"], low["risk_factors"]))
+    check("risk.low_no_review", low["human_review_recommended"] is False, low["risk_factors"])
+    summary = result["risk_summary"]
+    check("risk.summary_counts",
+          summary["counts"]["high"] == 1 and summary["counts"]["low"] == 2, summary)
+    check("risk.summary_review_ids",
+          high["candidate_id"] in summary["human_review_recommended"]
+          and low["candidate_id"] not in summary["human_review_recommended"], summary)
+
+
+def test_citation_relations():
+    payload = {
+        "case_id": "SYNTHETIC-CITE-0001",
+        "candidates": [
+            sample_record(
+                publication_number="US 2020/0666666 A1",
+                priority_number="US 62/666,666",
+                references=[{"publication_number": "US 2020/0999999 A1",
+                             "context": "cited as background"}],
+                cited_by=[{"doi": "10.1000/cite.target.1",
+                           "context": "later paper discusses this patent"}],
+            ),
+            {
+                "document_type": "technical_literature",
+                "title": "Later comparison paper",
+                "doi": "10.1000/cite.target.1",
+                "venue": "Open Energy Materials",
+                "year": 2026,
+                "source": {"name": "open-index", "version": "1.0",
+                           "query_date": "2026-12-02", "authorization_tier": "green"},
+                "locator": "https://doi.org/10.1000/cite.target.1",
+            },
+        ],
+    }
+    result = build_result(payload)
+    c0 = result["candidates"][0]
+    rels = c0.get("citation_relations") or []
+    check("cite.relations_extracted", len(rels) == 2, rels)
+    cites = [r for r in rels if r["relation"] == "cites"]
+    cited_by = [r for r in rels if r["relation"] == "cited_by"]
+    check("cite.direction_cites_lane",
+          cites and cites[0]["target_lane"] == "patent"
+          and cites[0]["observed_in_supplied_corpus"] is False, cites)
+    check("cite.direction_cited_by_matches_candidate",
+          cited_by and cited_by[0]["target_lane"] == "technical_literature"
+          and cited_by[0]["matched_candidate_id"] == result["candidates"][1]["candidate_id"],
+          cited_by)
+    diag = result["citation_diagnostics"]
+    check("cite.diagnostics_counts",
+          diag["relation_count"] == 2 and diag["by_relation"]["cites"] == 1
+          and diag["by_relation"]["cited_by"] == 1, diag)
+    check("cite.unresolved_targets",
+          "US 2020/0999999 A1" in diag["unresolved_targets"]
+          and "10.1000/cite.target.1" not in diag["unresolved_targets"], diag)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write-example-output", action="store_true")
@@ -764,6 +1036,11 @@ def main(argv=None):
     test_declared_tool_ordering()
     test_declared_ocr_tool_preferred()
     test_declared_pdf_text_tool_recorded()
+    test_auto_ingest_nonstandard_key()
+    test_auto_ingest_unlisted_scan()
+    test_corpus_file_ingest()
+    test_risk_grading_and_review_actions()
+    test_citation_relations()
     test_query_classification_and_routing()
     test_empty_payload()
     test_contract_preserved()

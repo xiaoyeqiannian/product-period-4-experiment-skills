@@ -57,6 +57,16 @@ Run it with the same pipeline command, substituting
 
 ## Actual-file ingestion (`scripts/ingest_files.py`)
 
+`run_pipeline.py` now auto-ingests: when the case payload references files (any
+of the explicit file keys, including nested/non-standard keys such as
+`input_files`) or the files root contains unlisted material files, the real
+bytes are read before records are built. JSON / JSONL / CSV corpus files are
+parsed into records, relative paths are resolved across the files root, the
+input directory, `/input`, `/app` and cwd, and the fallback files-root scan is
+bounded and sorted (skipping `environment/`, `output/`, hidden files and the
+input payload itself). The standalone `ingest_files.py` command remains
+available for explicit two-step runs and `--files-root` selection.
+
 `fax_case.json` carries an inline `candidates` list plus a `files` list. The
 real-*file* path — opening actual PDF bytes, not the inline list — is exercised
 by `scripts/ingest_files.py` and the `selftest.py`:
@@ -75,3 +85,24 @@ python3 scripts/ingest_files.py \
     --input examples/fax_case.json --files-root /tmp/fax-root \
     --work /tmp/fax-work --out /tmp/fax-work/ingested_case.json
 ```
+
+
+## A/B 对照与 baseline（本地自检口径）
+
+本目录的示例只做接口演示，不冒充正式案例答案。对"效果增益"的本地 A/B 对照
+在固定案例集上按同一 scorer 合同进行：baseline 臂（无 Skill 的基础 Agent /
+规则基线）与 skill 臂（本 Skill）读取同一输入，统计同一组可复核检查项，任何
+一方都不读取评分标签之外的答案层。
+
+- 本地 v2 固定案例对照（4 个固定案例 + 4 个授权/范围负例，39 项检查）：
+  baseline 臂通过 32/39，skill 臂通过 39/39；质量差 `delta = 7/39 ≈ 0.1795`，
+  对应本地质量增益 2.69（满分 15，按合同只取正差）。
+- 效率增益在本地合同里不计量（记为 0，不虚构）；增益可验证性按两臂
+  verifiability 通过率之差计算，两臂均为 1.0 时差值为 0。
+- 上述数字是**本地合同测量**（`scorer_id=patent-search-harbor-portfolio-v2`），
+  不是也不可能替代平台隐藏外部评测的正式分数；示例输出与对照产物只用于复核
+  Skill 的确定性行为。
+
+对照可重放：`python3 scripts/selftest.py` 会真实跑管线、生成
+`examples/minimal_output.json`，并断言号码规范化、同族边界、授权降级、权利要求
+版本定位、OCR 边界、声明工具优先、自动读入、风险分级与引证关系等不变量。

@@ -26,6 +26,7 @@ if HERE not in sys.path:
 
 from build_result import build_result, write_csv  # noqa: E402
 from common import dump_json  # noqa: E402
+from ingest_files import discover_file_refs, discover_unlisted_files, ingest  # noqa: E402
 from render_preview import render  # noqa: E402
 
 
@@ -54,7 +55,34 @@ def _empty_result(case_id, reason):
     }
 
 
-def run(input_path, output_path, preview_dir, csv_path=None, measured_at=None):
+def _auto_ingest(payload, input_path, output_path, files_root=None):
+    """Read the actual case files when the payload references any (or when the
+    files root contains unlisted material), so the single-command pipeline
+    ingests real bytes instead of silently ignoring attached files."""
+    if isinstance(payload, dict) and payload.get("_file_ingest"):
+        return payload
+    if not isinstance(payload, (dict, list)):
+        return payload
+    root = files_root or os.path.dirname(os.path.abspath(input_path)) or "/input"
+    refs = discover_file_refs(payload)
+    unlisted = discover_unlisted_files(root, [], input_path=input_path)
+    if not refs and not unlisted:
+        return payload
+    work_dir = os.path.dirname(os.path.abspath(output_path)) or root
+    try:
+        return ingest(payload, root, work_dir, input_path=input_path)
+    except Exception as exc:
+        if isinstance(payload, dict):
+            out = dict(payload)
+            existing = out.get("uncertainty")
+            note = "file ingest failed before record build: %s" % exc
+            out["uncertainty"] = sorted(set(list(existing) + [note])) if isinstance(existing, list) else [note]
+            return out
+        return payload
+
+
+def run(input_path, output_path, preview_dir, csv_path=None, measured_at=None,
+        files_root=None, auto_ingest=True):
     case_id = None
     try:
         with open(input_path, "r", encoding="utf-8") as handle:
@@ -64,6 +92,8 @@ def run(input_path, output_path, preview_dir, csv_path=None, measured_at=None):
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         result = _empty_result(case_id, "input case file is not valid JSON: %s" % exc)
     else:
+        if auto_ingest:
+            payload = _auto_ingest(payload, input_path, output_path, files_root=files_root)
         result = build_result(payload, measured_at=measured_at)
 
     dump_json(result, output_path)
@@ -89,9 +119,13 @@ def main(argv=None):
     parser.add_argument("--preview-dir", default=None)
     parser.add_argument("--csv", default=None)
     parser.add_argument("--measured-at", default=None)
+    parser.add_argument("--files-root", default=None)
+    parser.add_argument("--no-auto-ingest", action="store_true")
     args = parser.parse_args(argv)
     result, previews = run(
-        args.input, args.output, args.preview_dir, csv_path=args.csv, measured_at=args.measured_at
+        args.input, args.output, args.preview_dir, csv_path=args.csv,
+        measured_at=args.measured_at, files_root=args.files_root,
+        auto_ingest=not args.no_auto_ingest,
     )
     print("state=%s case_id=%s candidates=%d previews=%s" % (
         result["status"]["state"], result["case_id"], len(result["candidates"]), previews))

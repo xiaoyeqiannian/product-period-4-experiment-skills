@@ -36,6 +36,12 @@ Skill discovers them:
 - candidate list under `candidates` / `records` / `patents` / `documents` /
   `results` / `items` / `corpus` / `search_results` (or `data.*`), or a top-level
   array;
+- file references under `files` or explicit file-ish keys (`input_files`,
+  `provided_files`, `material_files`, `attachments`, `materials`, `facsimiles`,
+  `papers`, `claims_files`, ...), discovered recursively while record/query
+  subtrees are skipped; when no reference is listed the files root is scanned
+  (bounded) for unlisted material files; JSON/JSONL/CSV corpus files are parsed
+  into records;
 - per-record `claim_versions` (a list of entries or a mapping keyed by version
   name) and/or a `claims_files` / `claims` file reference — a claims document
   that is opened and parsed from its real bytes, never from a label;
@@ -59,7 +65,11 @@ default) contains:
   relevance rationale from observable case evidence only, family label with
   evidence, legal status evidence tier, versioned claim-scope (each version with
   its number, source locator and an out-of-bounds flag), screening decision,
-  status and uncertainty;
+  status and uncertainty; deterministic evidence-derived `risk_grade`
+  (`high`/`medium`/`low`), `risk_factors`, `human_review_recommended` and
+  `review_actions`; and `citation_relations` extracted only from relations
+  explicitly reported by the supplied record (observed/unresolved targets
+  flagged, never an external citation graph);
 - **evidence** — compact provenance rows for independent replay;
 - **query_trace** — every query with fields, filters, sort, date and source,
   each also carrying a derived `kind` (number/topic/assignee/citation/npl),
@@ -73,7 +83,11 @@ default) contains:
 - **status** — `complete` / `partial` / `empty` / `blocked`, plus
   `permission_denied` and `needs_review` id lists;
 - **uncertainty**, **limits**, **change_log**, **family_diagnostics**,
-  **source_authorization**;
+  **risk_summary**, **citation_diagnostics**, **source_authorization**;
+- **ingest_provenance** when real files were read: per-file path, byte size,
+  extraction engine/tool, declared-tool basis, render engine/pages, text chars,
+  unreadable flag and parsed-record count (payload references and bounded
+  files-root scan);
 - every field declared in the case `output_contract`, preserved verbatim
   (unknown fields are explicit `null` with the reason recorded in
   `_output_contract_fill`), and a non-placeholder `case_id`.
@@ -84,9 +98,24 @@ is a status grid whose pixels derive from the candidate statuses.
 
 ## Invocation
 
-When the case provides material files (facsimiles, papers, claims), ingest them
-into records first, then run the pipeline. The ingest step opens the real bytes,
-so `/input/case.json` on its own is only used when its records are already inline.
+One command is sufficient for every case: `run_pipeline.py` auto-ingests the
+actual case files (recursive file-reference discovery, multi-root path
+resolution, bounded files-root scan when no reference is listed, JSON/JSONL/CSV
+corpus parsing) before building the evidence matrix. Pass `--files-root` when
+the files live somewhere other than the input directory / `/input`.
+
+```bash
+# single command: auto-ingest actual files -> evidence matrix + real previews
+python3 scripts/run_pipeline.py \
+    --input /input/case.json \
+    --output /app/output/result.json \
+    --csv /app/output/evidence_matrix.csv \
+    --preview-dir /app/work/run/output \
+    --files-root /input
+```
+
+Two explicit stages remain available when a case needs partial work or an
+`ingested_case.json` artifact:
 
 ```bash
 # 1) actual files -> structured records (records the per-file provenance)
@@ -99,17 +128,6 @@ python3 scripts/ingest_files.py \
 # 2) records -> evidence matrix + real PDF/PNG previews
 python3 scripts/run_pipeline.py \
     --input /app/work/ingested_case.json \
-    --output /app/output/result.json \
-    --csv /app/output/evidence_matrix.csv \
-    --preview-dir /app/work/run/output
-```
-
-For a payload whose records are already inline (no file references), step 1 is a
-no-op passthrough and the second command alone is sufficient:
-
-```bash
-python3 scripts/run_pipeline.py \
-    --input /input/case.json \
     --output /app/output/result.json \
     --csv /app/output/evidence_matrix.csv \
     --preview-dir /app/work/run/output
@@ -135,11 +153,17 @@ end-to-end example and `examples/minimal_output.json` for its actual output
    use a label, filename or topic name as evidence of content.
 2. **Read the actual files.** Open the real inputs — patent-record corpora,
    original USPTO facsimiles (image faxes), scientific papers and claims
-   documents — and parse their bytes rather than trusting labels. Run
-   `scripts/ingest_files.py` to discover the file references in the case,
-   discover the preinstalled tools in `environment/resources.yaml` and select
-   the extraction engine declared-tool-first (PDF text tool first, the declared
-   OCR tool second for image faxes; `references/tool_selection.md`), map fax
+   documents — and parse their bytes rather than trusting labels.
+   `scripts/run_pipeline.py` auto-calls `scripts/ingest_files.py` (also
+   runnable standalone) to discover file references recursively under explicit
+   file keys, resolve paths across files-root/input/cwd, fall back to a bounded
+   sorted files-root scan for unlisted material files, parse JSON/JSONL/CSV
+   corpus files into records, discover the preinstalled tools in
+   `environment/resources.yaml` and select
+   the extraction engine declared-tool-first (PDF text tool first; for an
+   image-only fax PDF the declared render tool renders pages to images before
+   the declared OCR tool runs, with direct OCR as fallback;
+   `references/tool_selection.md`), map fax
    bibliographic zones (INID codes) to record fields, detect papers by
    DOI/venue metadata, and parse claims files into source-located claim versions
    (version, claim number and page/line locator). It retains (never silently
@@ -195,6 +219,19 @@ end-to-end example and `examples/minimal_output.json` for its actual output
    relevance uses only observable case evidence (no generated similarity score);
    claim scope keeps every version with its number, text and source locator, and
    is flagged out-of-bounds when a claim text lacks a source locator.
+8b. **Risk grading and review actions.** Derive a deterministic per-candidate
+    `risk_grade` + `risk_factors` + `review_actions` only from recorded evidence
+    (permission denial, claim overreach, missing identifier, legal conflict,
+    unknown authorization, unresolved family, identifier OCR flags, missing
+    provenance/relevance) and summarize counts in `risk_summary`. Grades flag
+    review priority, never relevance or legal conclusions:
+    `references/risk_grading.md`.
+8c. **Explicit citation relations.** Extract `cites` / `cited_by` relations only
+    from fields the supplied record already reports; normalize the target
+    (patent number or DOI), match it to the supplied corpus when possible, mark
+    unobserved targets, and summarize in `citation_diagnostics` (never an
+    external citation graph, never treated as exhaustive):
+    `references/citation_relations.md`.
 9. **Honest status.** Empty, conflicting, missing-metadata and permission cases
    become explicit statuses or uncertainty entries; nothing is back-filled and
    no record is fabricated.
@@ -223,13 +260,22 @@ never merge into one family; shared priority does merge; legal status is never
 asserted as fact without an official register; a paywalled source becomes
 `permission_denied`; empty input yields `empty`; `output_contract` fields are
 preserved; placeholder `case_id` is rejected; PDF/PNG previews are real;
-`scripts/ingest_files.py` turns a real text-layer facsimile PDF and a scientific
+`run_pipeline.py` auto-ingests file references from a real text-layer facsimile
+PDF; `scripts/ingest_files.py` turns a real text-layer facsimile PDF and a scientific
 paper PDF into records (flagging a glued WO boundary and keeping the paper in the
 technical-literature lane with its DOI locator), merges inline + file records,
 reports an unreadable file honestly, discovers `resources.yaml` tool names, and
 selects the extraction engine declared-tool-first — a declared `ocr-tool` /
-`pdf-text-tool` is honored before the canonical fallback and every file records
-its `declared_tool` + `engine_selection_basis`;
+`pdf-text-tool` is honored before the canonical fallback, a declared
+`pdf-render-tool` renders image-only PDF pages to images before OCR, and every
+file records its `declared_tool` + `engine_selection_basis` (+
+`render_engine`/`rendered_pages` when rendering occurred);
+`run_pipeline.py` auto-ingests non-standard/nested file keys (e.g.
+`input_files`) and unlisted files found by the bounded files-root scan, and a
+JSON corpus file becomes records with `ingest_provenance` recorded;
+deterministic risk grades emit high/medium/low with review actions and a
+`risk_summary`; explicitly reported citation relations are extracted and
+matched to supplied candidates with unresolved targets listed;
 source-located claim versions are kept with their version/claim number/locator
 and a claim text without a locator is flagged out-of-bounds (a claims file is
 attached to the patent record that shares its normalized identifier, never by
@@ -253,9 +299,14 @@ Exit code is non-zero on any failure.
 - A WO merged-OCR boundary, if present in the material, is preserved and not
   silently cleaned or "corrected".
 - The offline scripts build the structured result from supplied records and from
-  the bytes of the provided files (via `scripts/ingest_files.py`); live external
-  database retrieval and any restricted-source handling remain the Agent's job
-  at run time, under the same authorization and provenance rules.
+  the bytes of the provided files (auto-ingested by `scripts/run_pipeline.py` or
+  via `scripts/ingest_files.py`); live external database retrieval and any
+  restricted-source handling remain the Agent's job at run time, under the same
+  authorization and provenance rules.
+- `citation_relations` cover only relations explicitly reported by the supplied
+  records; forward/backward citation coverage is not exhaustive and no external
+  citation graph is queried. `risk_grade` flags review priority from recorded
+  evidence and is not a relevance, validity or legal conclusion.
 
 ## Coverage accounting
 The result includes `coverage.lane_counts`, `query_count`, `missing_lanes`, and `query_provenance_missing`. These fields make a silent patent-only or paper-only retrieval visible and identify query rows missing source, date, or searched fields. Missing lanes and provenance are reported as uncertainty and are never filled with fabricated records.
