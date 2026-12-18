@@ -39,7 +39,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from common import discover_records, dump_json, extract_identifiers, load_json  # noqa: E402
+from common import discover_records, dump_json, extract_identifiers, load_json, normalize_identifier  # noqa: E402
 
 SCHEMA = "patent-search-skill/ingest-files/1.0"
 
@@ -97,19 +97,55 @@ _NUMBER_TOKEN_RE = re.compile(
 )
 
 # INID bibliographic code -> record field (facsimile zone mapping).
+# Markers are parenthesized two-digit codes; real facsimile OCR frequently puts
+# several codes on one line ("(10) Patent No.: US ... (45) Date of Patent: ..."),
+# so parsing scans for every marker instead of only the line prefix.
+_INID_CODE_FIELDS = {
+    "10": "publication_number",
+    "11": "publication_number",
+    "86": "publication_number",
+    "21": "application_number",
+    "22": "filing_date",
+    "30": "priority_line",
+    "43": "publication_date",
+    "45": "publication_date",
+    "51": "classification",
+    "54": "title",
+    "57": "abstract",
+    "71": "applicant",
+    "72": "inventor",
+    "73": "assignee",
+    "13": "kind_code",
+}
+_INID_MARKER_RE = re.compile(
+    r"(?<![0-9A-Za-z])\(\s*(10|11|13|21|22|30|43|45|51|54|57|71|72|73|86)\s*\)"
+)
 _INID_LINE = [
-    (re.compile(r"^\s*\(?\s*(?:10|11|86)\s*\)?"), "publication_number"),
-    (re.compile(r"^\s*\(?\s*21\s*\)?"), "application_number"),
-    (re.compile(r"^\s*\(?\s*22\s*\)?"), "filing_date"),
-    (re.compile(r"^\s*\(?\s*30\s*\)?"), "priority_line"),
-    (re.compile(r"^\s*\(?\s*45\s*\)?"), "publication_date"),
-    (re.compile(r"^\s*\(?\s*51\s*\)?"), "classification"),
-    (re.compile(r"^\s*\(?\s*54\s*\)?"), "title"),
-    (re.compile(r"^\s*\(?\s*57\s*\)?"), "abstract"),
-    (re.compile(r"^\s*\(?\s*71\s*\)?"), "applicant"),
-    (re.compile(r"^\s*\(?\s*72\s*\)?"), "inventor"),
-    (re.compile(r"^\s*\(?\s*13\s*\)?"), "kind_code"),
+    (re.compile(r"^\s*\(\s*%s\s*\)" % code), field)
+    for code, field in _INID_CODE_FIELDS.items()
 ]
+# Leading zone labels that are not part of the bibliographic value.
+_INID_VALUE_LABELS = (
+    r"patent\s+no\.?\s*:?",
+    r"date\s+of\s+patent\s*:?",
+    r"prior\s+publication\s+data\s*:?",
+    r"appl\.?\s+no\.?\s*:?",
+    r"application\s+no\.?\s*:?",
+    r"filed\s*:?",
+    r"int\.?\s*cl\.?\s*:?",
+    r"title\s*:?",
+    r"inventors?\s*:?",
+    r"assignee\s*:?",
+    r"applicant\s*:?",
+    r"abstract\s*:?",
+)
+_INID_LABEL_RE = re.compile(
+    r"(?i)^\s*(?:%s)\s*" % "|".join(_INID_VALUE_LABELS)
+)
+_INID_DATE_RE = re.compile(
+    r"(?i)\b(\d{1,2}\s+[A-Za-z]{3,9}\.?\s+\d{4}|[A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4}|"
+    r"\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}[./]\d{2,4})\b"
+)
 
 
 # ---------------------------------------------------------------------------
@@ -438,6 +474,12 @@ def discover_unlisted_files(files_root, known_paths=(), input_path=None):
                 continue
             if not lower.endswith(_MATERIAL_EXTS):
                 continue
+            # Unlisted rendered previews/thumbnails are runtime artifacts, not
+            # material records; never turn them into spurious candidates. An
+            # explicitly referenced file with such a name is still processed.
+            if ("preview" in lower or "thumbnail" in lower) and lower.endswith(
+                    (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp")):
+                continue
             full = os.path.join(dirpath, name)
             if not os.path.isfile(full):
                 continue
@@ -547,13 +589,74 @@ def _py_module_available(name):
     return mod is not None
 
 
+_PDF_TEXT_PY_LIBS = ("pypdf", "PyPDF2", "pdfminer.six", "fitz", "pdfplumber")
+
+
+def _pdf_py_lib_available(lib):
+    try:
+        if lib == "pdfminer.six":
+            __import__("pdfminer.high_level", fromlist=["extract_text"])
+        elif lib == "fitz":
+            import fitz  # noqa: F401
+        elif lib == "pdfplumber":
+            import pdfplumber  # noqa: F401
+        else:
+            __import__(lib)
+    except Exception:
+        return False
+    return True
+
+
 def _extract_pdf_python(path, lib):
     if lib == "pypdf":
         from pypdf import PdfReader
-    else:
+        reader = PdfReader(path)
+        return "\n".join((page.extract_text() or "") for page in reader.pages)
+    if lib == "PyPDF2":
         from PyPDF2 import PdfReader
-    reader = PdfReader(path)
-    return "\n".join((page.extract_text() or "") for page in reader.pages)
+        reader = PdfReader(path)
+        return "\n".join((page.extract_text() or "") for page in reader.pages)
+    if lib == "pdfminer.six":
+        pdfminer_high = __import__("pdfminer.high_level", fromlist=["extract_text"])
+        return pdfminer_high.extract_text(path) or ""
+    if lib == "fitz":
+        import fitz
+        doc = fitz.open(path)
+        try:
+            return "\n".join(page.get_text() for page in doc)
+        finally:
+            doc.close()
+    if lib == "pdfplumber":
+        import pdfplumber
+        with pdfplumber.open(path) as pdf:
+            return "\n".join((page.extract_text() or "") for page in pdf.pages)
+    raise RuntimeError("unsupported PDF python text library: %s" % lib)
+
+
+def _extract_pdf_python_any(path, libs=None):
+    """Try each available Python PDF text library in order.
+
+    Returns ``(text, lib, detail, errors)``. ``text`` is ``None`` when every
+    available library failed; an empty string means a library succeeded but
+    found no text layer (image-only fax), which routes to OCR.
+    """
+    libs = list(libs or _PDF_TEXT_PY_LIBS)
+    errors = []
+    available = [lib for lib in libs if _pdf_py_lib_available(lib)]
+    first_ok = None
+    for lib in available:
+        try:
+            text = _extract_pdf_python(path, lib) or ""
+        except Exception as exc:
+            errors.append("%s: %s" % (lib, exc))
+            continue
+        if text.strip():
+            return text, lib, "python library", errors
+        if first_ok is None:
+            first_ok = lib
+    if first_ok is not None:
+        return "", first_ok, "python library", errors
+    return None, None, None, errors
 
 
 def _tool_version(tool):
@@ -565,45 +668,139 @@ def _tool_version(tool):
         return None
 
 
-def _run_pdf_text_exe(exe, path):
-    """Try one executable as a PDF text extractor across common arg shapes."""
-    for argv in ([exe, path], [exe, "-layout", path, "-"], [exe, path, "-"]):
+_TEXT_OUTPUT_EXTS = (".txt", ".text", ".md", ".json")
+
+
+def _read_first_text_output(dirpath, preferred=None):
+    """Read text produced into a fresh temp directory by an external tool."""
+    if preferred and os.path.isfile(preferred):
         try:
-            proc = subprocess.run(argv, capture_output=True, timeout=60)
-            text = (proc.stdout or b"").decode("utf-8", "replace")
+            text = open(preferred, "r", encoding="utf-8", errors="replace").read()
             if text.strip():
                 return text
+        except OSError:
+            pass
+    try:
+        names = sorted(os.listdir(dirpath))
+    except OSError:
+        return None
+    for name in names:
+        lower = name.lower()
+        if not lower.endswith(_TEXT_OUTPUT_EXTS):
+            continue
+        full = os.path.join(dirpath, name)
+        if not os.path.isfile(full) or os.path.getsize(full) <= 0:
+            continue
+        try:
+            text = open(full, "r", encoding="utf-8", errors="replace").read()
+        except OSError:
+            continue
+        if lower.endswith(".json") and text.lstrip().startswith("{"):
+            try:
+                obj = json.loads(text)
+            except Exception:
+                obj = None
+            if isinstance(obj, dict):
+                for key in ("text", "content", "output", "result"):
+                    val = obj.get(key)
+                    if isinstance(val, str) and val.strip():
+                        return val
+        if text.strip():
+            return text
+    return None
+
+
+def _run_pdf_text_exe(exe, path):
+    """Try one executable as a PDF text extractor across common arg shapes."""
+    base = os.path.basename(exe)
+    stdout_shapes = [
+        [exe, path],
+        [exe, "-layout", path, "-"],
+        [exe, path, "-"],
+        [exe, "--layout", path, "-"],
+        [exe, "--input", path],
+    ]
+    for argv in stdout_shapes:
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                proc = subprocess.run(argv, capture_output=True, timeout=60, cwd=tmp)
+                text = (proc.stdout or b"").decode("utf-8", "replace")
+                if text.strip():
+                    return text
+                found = _read_first_text_output(tmp)
+                if found:
+                    return found
         except Exception:
             continue
+    with tempfile.TemporaryDirectory() as tmp:
+        out_file = os.path.join(tmp, "out.txt")
+        file_shapes = [
+            [exe, path, out_file],
+            [exe, "-layout", path, out_file],
+            [exe, "--layout", path, out_file],
+            [exe, "--input", path, "--output", out_file],
+            [exe, path, "--output", out_file],
+            [exe, "-i", path, "-o", out_file],
+        ]
+        for argv in file_shapes:
+            try:
+                subprocess.run(argv, capture_output=True, timeout=60, cwd=tmp)
+            except Exception:
+                continue
+            found = _read_first_text_output(tmp, preferred=out_file)
+            if found:
+                return found
     return None
 
 
 def _run_ocr_exe(exe, path):
-    """Run one OCR executable across ``outbase`` and stdout shapes; return
+    """Run one OCR executable across ``outbase``, stdout and flag shapes; return
     ``(text_or_None, version_or_None, error_or_None)``."""
     version = _tool_version(exe)
     err = None
     with tempfile.TemporaryDirectory() as tmp:
         outbase = os.path.join(tmp, "ocr")
-        try:
-            subprocess.run([exe, path, outbase], capture_output=True, timeout=120)
-        except Exception as exc:
-            err = "error: %s" % exc
-        txt = outbase + ".txt"
-        if os.path.isfile(txt):
+        out_file = os.path.join(tmp, "out.txt")
+        shapes = [
+            [exe, path, outbase],
+            [exe, path, out_file],
+            [exe, "--input", path, "--output", outbase],
+            [exe, "--input", path, "--output", out_file],
+            [exe, "--input", path, "--output-dir", tmp],
+            [exe, "-i", path, "-o", out_file],
+            [exe, path, "-o", out_file],
+            [exe, path, outbase, "--psm", "6", "-l", "eng"],
+        ]
+        for index, argv in enumerate(shapes):
+            sub = os.path.join(tmp, "try%d" % index)
+            os.makedirs(sub, exist_ok=True)
+            actual = [a.replace(outbase, os.path.join(sub, "ocr"))
+                       .replace(out_file, os.path.join(sub, "out.txt")) for a in argv]
             try:
-                text = open(txt, "r", encoding="utf-8", errors="replace").read()
-            except OSError:
-                text = ""
-            if text.strip():
-                return text, version, None
-        try:
-            proc = subprocess.run([exe, path], capture_output=True, timeout=120)
-            text = (proc.stdout or b"").decode("utf-8", "replace")
-            if text.strip():
-                return text, version, None
-        except Exception as exc:
-            err = err or ("error: %s" % exc)
+                subprocess.run(actual, capture_output=True, timeout=120, cwd=sub)
+            except Exception as exc:
+                err = err or ("error: %s" % exc)
+                continue
+            found = _read_first_text_output(sub, preferred=os.path.join(sub, "out.txt"))
+            if found:
+                return found, version, None
+            if index == 0:
+                try:
+                    alt = os.path.join(sub, "ocr.txt")
+                    if os.path.isfile(alt):
+                        text = open(alt, "r", encoding="utf-8", errors="replace").read()
+                        if text.strip():
+                            return text, version, None
+                except OSError:
+                    pass
+        for argv in ([exe, path], [exe, "--input", path], [exe, path, "stdout"]):
+            try:
+                proc = subprocess.run(argv, capture_output=True, timeout=120, cwd=tmp)
+                text = (proc.stdout or b"").decode("utf-8", "replace")
+                if text.strip():
+                    return text, version, None
+            except Exception as exc:
+                err = err or ("error: %s" % exc)
     return None, version, err
 
 
@@ -660,6 +857,64 @@ def _run_render_exe(exe, pdf_path, outdir):
     return [], version, err
 
 
+def _module_version(name):
+    try:
+        metadata = __import__("importlib.metadata", fromlist=["version"])
+        return metadata.version(name)
+    except Exception:
+        return "python library"
+
+
+def _render_pdf_python(pdf_path, outdir):
+    """Render PDF pages to images via a Python library when no renderer
+    executable exists. Returns ``(images, engine, version, error)``."""
+    errors = []
+    try:
+        import fitz
+        doc = fitz.open(pdf_path)
+        try:
+            images = []
+            for index, page in enumerate(doc):
+                out = os.path.join(outdir, "page-%03d.png" % (index + 1))
+                pix = page.get_pixmap(dpi=300)
+                pix.save(out)
+                if os.path.isfile(out) and os.path.getsize(out) > 0:
+                    images.append(out)
+            if images:
+                return images, "fitz", _module_version("pymupdf"), None
+        finally:
+            doc.close()
+    except Exception as exc:
+        errors.append("fitz: %s" % exc)
+    try:
+        pdfium = __import__("pypdfium2")
+        pdf = pdfium.PdfDocument(pdf_path)
+        try:
+            images = []
+            for index in range(len(pdf)):
+                page = pdf[index]
+                bitmap = page.render(scale=300 / 72.0)
+                out = os.path.join(outdir, "page-%03d.png" % (index + 1))
+                try:
+                    pil_image = bitmap.to_pil()
+                    pil_image.save(out)
+                except Exception:
+                    with open(out, "wb") as handle:
+                        handle.write(bitmap.to_pil().tobytes())
+                if os.path.isfile(out) and os.path.getsize(out) > 0:
+                    images.append(out)
+            if images:
+                return images, "pypdfium2", _module_version("pypdfium2"), None
+        finally:
+            try:
+                pdf.close()
+            except Exception:
+                pass
+    except Exception as exc:
+        errors.append("pypdfium2: %s" % exc)
+    return [], None, None, "; ".join(errors) or "no python PDF renderer available"
+
+
 def _run_ocr_images(exe, images):
     """OCR each rendered page image and join the non-empty page texts."""
     version = None
@@ -690,6 +945,22 @@ def extract_text(path, resources=None):
     pdf_name = "pdf-text-tool" if "pdf-text-tool" in declared else (
         "pdftotext" if "pdftotext" in declared else None)
     head = _read_head(path, 8)
+    # Binary images are never plain text: reading their bytes as UTF-8 and
+    # parsing the result as a facsimile record would fabricate a candidate.
+    # Return no text so the caller routes the file through the OCR fallback.
+    is_image = (
+        head.startswith(b"\x89PNG\r\n\x1a\n")
+        or head.startswith(b"\xff\xd8\xff")
+        or head.startswith(b"GIF87a")
+        or head.startswith(b"GIF89a")
+        or head.startswith(b"II*\x00")
+        or head.startswith(b"MM\x00*")
+        or head.startswith(b"BM")
+        or (_read_head(path, 12)[:4] == b"RIFF" and _read_head(path, 12)[8:12] == b"WEBP")
+    )
+    if is_image:
+        return (None, "image", "binary image: no text layer; OCR fallback required",
+                None, "image magic detected; text extraction not applicable")
     if head.startswith(b"%PDF"):
         if pdf_declared:
             # Declared-tool-first: honor the environment's declared PDF text
@@ -702,28 +973,28 @@ def extract_text(path, resources=None):
                         return (text, exe, _tool_version(exe), pdf_name,
                                 "environment/resources.yaml declares %s; resolved to executable %s"
                                 % (pdf_name, exe))
-            for lib in ("pypdf", "PyPDF2"):
-                if _py_module_available(lib):
-                    try:
-                        return (_extract_pdf_python(path, lib), lib, "python library",
-                                pdf_name,
-                                "environment/resources.yaml declares %s (no live executable); resolved to python library %s"
-                                % (pdf_name, lib))
-                    except Exception as exc:
-                        return (None, lib, "error: %s" % exc, pdf_name,
-                                "declared %s; python library %s failed: %s" % (pdf_name, lib, exc))
+            text, lib, detail, errors = _extract_pdf_python_any(path)
+            if lib:
+                basis = ("environment/resources.yaml declares %s (no live executable); "
+                         "resolved to python library %s" % (pdf_name, lib))
+                if errors:
+                    basis += " (earlier failures: %s)" % "; ".join(errors[:3])
+                return (text, lib, detail, pdf_name, basis)
+            if errors:
+                return (None, None, "error: %s" % "; ".join(errors[:3]), pdf_name,
+                        "declared %s; PDF python libraries all failed: %s"
+                        % (pdf_name, "; ".join(errors[:3])))
             return (None, None, "no PDF text extractor available", pdf_name,
-                    "environment/resources.yaml declares %s but neither pdftotext nor pypdf/PyPDF2 is available"
+                    "environment/resources.yaml declares %s but no pdftotext or PDF python "
+                    "library (pypdf/PyPDF2/pdfminer.six/PyMuPDF/pdfplumber) is available"
                     % pdf_name)
         # No declaration: unchanged engine order, now with an explicit basis.
-        for lib in ("pypdf", "PyPDF2"):
-            if _py_module_available(lib):
-                try:
-                    return (_extract_pdf_python(path, lib), lib, "python library",
-                            None, "no declared pdf-text-tool; python library %s" % lib)
-                except Exception as exc:
-                    return (None, lib, "error: %s" % exc, None,
-                            "python library %s failed: %s" % (lib, exc))
+        text, lib, detail, errors = _extract_pdf_python_any(path)
+        if lib:
+            basis = "no declared pdf-text-tool; python library %s" % lib
+            if errors:
+                basis += " (earlier failures: %s)" % "; ".join(errors[:3])
+            return (text, lib, detail, None, basis)
         if shutil.which("pdftotext"):
             try:
                 proc = subprocess.run(["pdftotext", "-layout", path, "-"],
@@ -774,8 +1045,35 @@ def _ocr_fallback_result(path, role, resources):
             attempts.append("%s direct: %s" % (exe, err or "no text"))
         return None
 
+    def _ocr_rendered(images, render_label, rversion):
+        for exe in exes:
+            if not shutil.which(exe):
+                continue
+            text, version, err = _run_ocr_images(exe, images)
+            if text and text.strip():
+                if declared_tool:
+                    basis = ("environment/resources.yaml declares %s; rendered %d "
+                             "page(s) with %s then OCR via %s"
+                             % (declared_tool, len(images), render_label, exe))
+                else:
+                    basis = ("rendered %d page(s) with %s then OCR via %s "
+                             "(not declared; fallback)"
+                             % (len(images), render_label, exe))
+                return {"text": text, "engine": exe,
+                        "detail": "%s; rendered via %s" % (version or "ocr engine", render_label),
+                        "declared_tool": declared_tool, "basis": basis,
+                        "render_engine": render_label, "rendered_pages": len(images),
+                        "render_detail": rversion or "render engine"}
+            attempts.append("%s ocr after %s: %s"
+                            % (exe, render_label, err or "no text"))
+        return None
+
     def rendered():
         if not is_pdf:
+            return None
+        if not any(shutil.which(exe) for exe in exes):
+            attempts.append("no OCR executable available for rendered pages (%s)"
+                            % ", ".join(exes))
             return None
         for render_exe in render_exes:
             if not shutil.which(render_exe):
@@ -785,26 +1083,18 @@ def _ocr_fallback_result(path, role, resources):
                 if not images:
                     attempts.append("%s render: %s" % (render_exe, rerr or "no images"))
                     continue
-                for exe in exes:
-                    if not shutil.which(exe):
-                        continue
-                    text, version, err = _run_ocr_images(exe, images)
-                    if text and text.strip():
-                        if declared_tool:
-                            basis = ("environment/resources.yaml declares %s; rendered %d "
-                                     "page(s) with %s then OCR via %s"
-                                     % (declared_tool, len(images), render_exe, exe))
-                        else:
-                            basis = ("rendered %d page(s) with %s then OCR via %s "
-                                     "(not declared; fallback)"
-                                     % (len(images), render_exe, exe))
-                        return {"text": text, "engine": exe,
-                                "detail": "%s; rendered via %s" % (version or "ocr engine", render_exe),
-                                "declared_tool": declared_tool, "basis": basis,
-                                "render_engine": render_exe, "rendered_pages": len(images),
-                                "render_detail": rversion or "render engine"}
-                    attempts.append("%s ocr after %s: %s"
-                                    % (exe, render_exe, err or "no text"))
+                result = _ocr_rendered(images, render_exe, rversion)
+                if result:
+                    return result
+        # Python PDF renderer fallback when no renderer executable produced pages.
+        with tempfile.TemporaryDirectory() as tmp:
+            images, py_engine, py_version, py_err = _render_pdf_python(path, tmp)
+            if images:
+                result = _ocr_rendered(images, py_engine, py_version)
+                if result:
+                    return result
+            else:
+                attempts.append("python render: %s" % (py_err or "no images"))
         return None
 
     steps = [rendered, direct] if (is_pdf and render_declared) else [direct, rendered]
@@ -854,38 +1144,89 @@ def _looks_like_paper(role, text):
     return False
 
 
+def _clean_inid_value(field, value):
+    """Strip the printed zone label (``Patent No.:``, ``Date of Patent:``…) and
+    normalize dates; the raw bibliographic token itself is never guessed."""
+    cleaned = value.strip()
+    while True:
+        stripped = _INID_LABEL_RE.sub("", cleaned, count=1).strip(" \t:.-")
+        if stripped == cleaned:
+            break
+        cleaned = stripped
+    if field in ("publication_date", "filing_date"):
+        dm = _INID_DATE_RE.search(cleaned)
+        if dm:
+            return dm.group(1)
+    return cleaned
+
+
+def _apply_inid(rec, field, value, priority_parts):
+    if not value:
+        return
+    if field == "priority_line":
+        priority_parts.append(value)
+    elif field == "classification":
+        rec.setdefault("ipc", [])
+        for chunk in re.split(r"[;\n]", value):
+            chunk = chunk.strip()
+            if chunk and chunk not in rec["ipc"]:
+                rec["ipc"].append(chunk)
+    elif field in ("abstract", "title") and rec.get(field):
+        rec[field] = rec[field] + " " + value
+    else:
+        rec.setdefault(field, value)
+
+
+def _inid_segments(stripped):
+    """Split a line into ``(field, value)`` pairs for every INID marker it has.
+
+    Real USPTO facsimile lines often combine zones, e.g.
+    ``(10) Patent No.: US 10,123,456 B2 (45) Date of Patent: Dec. 8, 2020``.
+    """
+    markers = list(_INID_MARKER_RE.finditer(stripped))
+    segments = []
+    for index, marker in enumerate(markers):
+        field = _INID_CODE_FIELDS.get(marker.group(1))
+        if not field:
+            continue
+        end = markers[index + 1].start() if index + 1 < len(markers) else len(stripped)
+        value = _clean_inid_value(field, stripped[marker.end():end])
+        if value:
+            segments.append((field, value))
+    return segments
+
+
 def parse_facsimile_record(text, file_meta):
     """Map facsimile bibliographic zones (INID codes) to record fields."""
     rec = {"document_type": "patent"}
     priority_parts = []
     claims_lines = []
     in_claims = False
+    last_field = None
     for raw_line in text.splitlines():
         stripped = raw_line.strip()
+        if not stripped:
+            continue
         if re.match(r"(?i)^(what is claimed|claims|claim\s*1|1\.\s*(an?|a)\s)", stripped):
             in_claims = True
-        if in_claims and stripped:
+            last_field = None
+        if in_claims:
             claims_lines.append(stripped)
-        for pattern, field in _INID_LINE:
-            m = pattern.match(stripped)
-            if not m:
-                continue
-            value = stripped[m.end():].lstrip(" \t:.-").strip()
-            if not value:
-                break
-            if field == "priority_line":
-                priority_parts.append(value)
-            elif field == "classification":
-                rec.setdefault("ipc", [])
-                for chunk in re.split(r"[;\n]", value):
-                    chunk = chunk.strip()
-                    if chunk and chunk not in rec["ipc"]:
-                        rec["ipc"].append(chunk)
-            elif field in ("abstract", "title") and rec.get(field):
-                rec[field] = rec[field] + " " + value
-            else:
-                rec.setdefault(field, value)
-            break
+            continue
+        segments = _inid_segments(stripped)
+        if segments:
+            last_field = None
+            for field, value in segments:
+                _apply_inid(rec, field, value, priority_parts)
+                if field in ("title", "abstract"):
+                    last_field = field
+            continue
+        if re.match(r"(?i)^(sheet\s+\d+\s+of\s+\d+|page\s+\d+|\d+\s*/\s*\d+|[*\-=._\s]+)$",
+                    stripped):
+            continue
+        # Continuation line of a wrapped title/abstract zone.
+        if last_field in ("title", "abstract") and rec.get(last_field):
+            rec[last_field] = rec[last_field] + " " + stripped
     pub = rec.get("publication_number")
     if pub:
         rec["publication_number"] = _number_token(pub) or pub
@@ -901,7 +1242,7 @@ def parse_facsimile_record(text, file_meta):
         if token:
             rec["priority_number"] = token
         rec["priority_line"] = line
-        dm = re.search(r"\b(\d{1,2}\.\d{1,2}\.\d{2,4})\b", line)
+        dm = _INID_DATE_RE.search(line)
         if dm:
             rec["priority_date"] = dm.group(1)
     if claims_lines:
@@ -1053,20 +1394,139 @@ def parse_paper_record(text, file_meta):
 # Ingestion orchestrator
 # ---------------------------------------------------------------------------
 
+def _identifier_core(raw):
+    """Canonical comparison core: country + year + serial digits.
+
+    ``WO 2020/123456PCT/US2020`` (merged OCR tail) and
+    ``WO 2020/123456PCT/US2020 A1`` both yield ``WO2020123456``. This lets a
+    file-derived record merge with its inline corpus twin even when one side
+    carries a kind code or a retained OCR residue. Falls back to the normalized
+    number without its kind code for grant/priority forms.
+    """
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    m = re.match(r"^\s*([A-Za-z]{2})\s*(\d{4})\s*[/\-]?\s*(\d{5,7})", text)
+    if m:
+        return (m.group(1) + m.group(2) + m.group(3)).upper()
+    norm = normalize_identifier(text)
+    if not norm or not norm.get("normalized"):
+        return None
+    value = norm["normalized"]
+    kind_code = norm.get("kind_code")
+    if kind_code and value.endswith(kind_code):
+        value = value[:-len(kind_code)]
+    return value
+
+
 def _record_identifier_keys(record):
-    """Normalized identifier comparison keys present on a record."""
+    """Identifier comparison keys present on a record.
+
+    Includes both the exact normalized form and the canonical core, plus a
+    normalized DOI key so a paper supplied inline and as a PDF (or twice) is one
+    candidate rather than a duplicate.
+    """
     keys = set()
     for field, norm in extract_identifiers(record).items():
         if field == "_alias_sources" or not isinstance(norm, dict):
             continue
         if norm.get("normalized"):
-            keys.add(norm["normalized"])
+            keys.add("norm:" + norm["normalized"])
+        core = _identifier_core(norm.get("raw"))
+        if core:
+            keys.add("core:" + core)
+    doi = record.get("doi") or record.get("DOI")
+    if isinstance(doi, str):
+        d = doi.strip().lower().rstrip(".,;:]) ")
+        d = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", d)
+        if d:
+            keys.add("doi:" + d)
     return keys
+
+
+def _merge_record_fields(target, source, source_path=None, source_role=None):
+    """Fill missing inline fields from a file-derived twin; keep inline values."""
+    for key, value in source.items():
+        if key in ("_file_role", "ocred_from", "source", "_attached_files"):
+            continue
+        if key == "claim_versions":
+            merged = list(target.get("claim_versions") or []) + list(value or [])
+            seen, dedup = set(), []
+            for entry in merged:
+                k = (str(entry.get("version")), str(entry.get("claim_number")),
+                     str(entry.get("text"))[:80], str(entry.get("source_locator")))
+                if k not in seen:
+                    seen.add(k)
+                    dedup.append(entry)
+            if dedup:
+                target["claim_versions"] = dedup
+            continue
+        if key not in target or target[key] in (None, "", [], {}):
+            target[key] = value
+        elif isinstance(target[key], dict) and isinstance(value, dict):
+            for subkey, subvalue in value.items():
+                if subkey not in target[key] or target[key][subkey] in (None, "", [], {}):
+                    target[key][subkey] = subvalue
+    attachment = {
+        "path": source_path or source.get("ocred_from"),
+        "file_role": source_role or source.get("_file_role"),
+        "source": source.get("source"),
+        "merged_by": "identifier_core_or_doi_match",
+    }
+    attached = target.setdefault("_attached_files", [])
+    if attachment not in attached:
+        attached.append(attachment)
+
+
+def _merge_duplicate_file_records(records):
+    """Collapse file-derived records that duplicate an inline record or another
+    file-derived record. Returns ``(records, merged_count)``.
+
+    Inline records always win as the host row; file-derived facts only fill
+    their missing fields and add provenance, so a 6-patent inline corpus with
+    3 real facsimile PDFs stays 6 patent rows (not 9), and a paper supplied both
+    inline and as PDF stays one row.
+    """
+    keys_by_index = {
+        i: _record_identifier_keys(r) for i, r in enumerate(records) if isinstance(r, dict)
+    }
+    merged_into = set()
+    merged_count = 0
+    for i, rec in enumerate(records):
+        if not isinstance(rec, dict) or i in merged_into:
+            continue
+        if rec.get("_file_role") in (None, "claims"):
+            continue
+        keys = keys_by_index.get(i) or set()
+        if not keys:
+            continue
+        # Prefer matching an older row, and prefer inline hosts over file rows.
+        candidates = []
+        for j, other in enumerate(records):
+            if j == i or j in merged_into or not isinstance(other, dict):
+                continue
+            if other.get("_file_role") == "claims":
+                continue
+            if keys & (keys_by_index.get(j) or set()):
+                candidates.append((0 if other.get("_file_role") is None else 1, j))
+        if not candidates:
+            continue
+        candidates.sort()
+        host_index = candidates[0][1]
+        host = records[host_index]
+        _merge_record_fields(host, rec, source_path=rec.get("ocred_from"),
+                             source_role=rec.get("_file_role"))
+        merged_into.add(i)
+        merged_count += 1
+        keys_by_index[host_index] = keys_by_index.get(host_index, set()) | keys
+    return [r for i, r in enumerate(records) if i not in merged_into], merged_count
 
 
 def _attach_claims_file_records(records):
     """Attach a claims-file record's ``claim_versions`` to the record that shares
-    a normalized identifier, and drop the standalone claims row when attached.
+    an identifier core/normalized value, and drop the standalone claims row.
 
     Only identifier equality may link a claims document to a patent (never title
     or topic overlap); a claims file without a matchable identifier is kept as
@@ -1235,6 +1695,7 @@ def ingest(payload, files_root, work_dir, input_path=None, scan_unlisted=True):
               "corpus", "search_results"):
         out.pop(k, None)
     records = _attach_claims_file_records(list(inline_records) + file_records)
+    records, merged_file_record_count = _merge_duplicate_file_records(records)
     out["records"] = records
     out["_file_ingest"] = {
         "schema": SCHEMA,
@@ -1243,6 +1704,7 @@ def ingest(payload, files_root, work_dir, input_path=None, scan_unlisted=True):
         "file_record_count": len(file_records),
         "inline_record_count": len(inline_records),
         "inline_record_path": inline_path,
+        "merged_file_record_count": merged_file_record_count,
         "unreadable_file_count": sum(1 for f in file_ingest if f.get("unreadable")),
         "declared_tools_used": sorted({
             f["declared_tool"] for f in file_ingest if f.get("declared_tool")}),

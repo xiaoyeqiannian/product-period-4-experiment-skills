@@ -26,13 +26,18 @@ if HERE not in sys.path:
 from build_result import build_result  # noqa: E402
 from common import normalize_identifier  # noqa: E402
 from ingest_files import (  # noqa: E402
+    _extract_pdf_python_any,
     _ocr_candidates,
     _ocr_declared_tool,
+    _read_first_text_output,
     _render_candidates,
     _render_declared_tool,
+    _render_pdf_python,
+    _run_ocr_exe,
     discover_file_refs,
     discover_unlisted_files,
     ingest,
+    parse_facsimile_record,
     read_resources_yaml,
 )
 from render_preview import render  # noqa: E402
@@ -780,6 +785,100 @@ def test_declared_pdf_text_tool_recorded():
               [r.get("publication_number") for r in out["records"]])
 
 
+
+
+def test_hidden_shape_multi_inid_and_cli_shapes():
+    # Combined INID zones on one line (real USPTO facsimile OCR layout).
+    text = "\n".join([
+        "(10) Patent No.: US 10,123,456 B2 (45) Date of Patent: Dec. 8, 2020",
+        "(21) Appl. No.: 16/999,888 (22) Filed: Apr. 20, 2020",
+        "(51) Int. Cl.: H01L 31/0256 (54) PEROVSKITE SOLAR CELL WITH STABLE",
+        "INTERFACE LAYER",
+        "(71) Applicant: EXAMPLE CORP (73) Assignee: EXAMPLE SOLAR LLC",
+        "(57) Abstract: A photovoltaic device comprising a perovskite absorber.",
+        "Sheet 1 of 2",
+    ])
+    rec = parse_facsimile_record(text, {"path": "fax.pdf"})
+    check("hidden.multi_inid_pub", rec.get("publication_number") == "US 10,123,456 B2",
+          rec.get("publication_number"))
+    check("hidden.multi_inid_pub_date", rec.get("publication_date") == "Dec. 8, 2020",
+          rec.get("publication_date"))
+    check("hidden.multi_inid_filing_date", rec.get("filing_date") == "Apr. 20, 2020",
+          rec.get("filing_date"))
+    check("hidden.multi_inid_ipc",
+          any("H01L 31/0256" in c for c in rec.get("ipc", [])), rec.get("ipc"))
+    check("hidden.multi_inid_title_continuation",
+          rec.get("title") == "PEROVSKITE SOLAR CELL WITH STABLE INTERFACE LAYER",
+          rec.get("title"))
+    check("hidden.multi_inid_applicant", rec.get("applicant") == "EXAMPLE CORP",
+          rec.get("applicant"))
+    check("hidden.multi_inid_assignee", rec.get("assignee") == "EXAMPLE SOLAR LLC",
+          rec.get("assignee"))
+    check("hidden.multi_inid_abstract",
+          (rec.get("abstract") or "").startswith("A photovoltaic device"),
+          rec.get("abstract"))
+
+    # Flag-shape OCR CLI (--input/--output) must be discovered, not only
+    # positional outbase/stdout shapes.
+    with tempfile.TemporaryDirectory() as tmp:
+        exe = os.path.join(tmp, "ocr-tool-flag")
+        _write_executable(exe,
+                          "#!/bin/sh\n"
+                          "if [ \"$1\" = \"-v\" ]; then echo 'mock-ocr-flag 1.0'; exit 0; fi\n"
+                          "out=\"\"\n"
+                          "while [ $# -gt 0 ]; do\n"
+                          "  if [ \"$1\" = \"--output\" ]; then shift; out=\"$1\"; fi\n"
+                          "  shift\n"
+                          "done\n"
+                          "case \"$out\" in *.txt) printf '(10) US 2022/444444 A1\\n(54) FLAG CLI TITLE\\n' > \"$out\";; \n"
+                          "  *) printf '(10) US 2022/444444 A1\\n(54) FLAG CLI TITLE\\n' > \"$out.txt\";;\n"
+                          "esac\n")
+        image = os.path.join(tmp, "page.png")
+        with open(image, "wb") as handle:
+            handle.write(b"\x89PNG\r\n\x1a\n")
+        out_text, version, err = _run_ocr_exe(exe, image)
+        check("hidden.ocr_flag_shape", bool(out_text) and "444444" in out_text,
+              (out_text, err))
+        check("hidden.ocr_flag_version", version == "mock-ocr-flag 1.0", version)
+
+    # JSON-wrapped tool output is read from its text field.
+    with tempfile.TemporaryDirectory() as tmp:
+        with open(os.path.join(tmp, "out.json"), "w", encoding="utf-8") as handle:
+            handle.write(json.dumps({"text": "(10) US 2022/333333 A1"}))
+        found = _read_first_text_output(tmp)
+        check("hidden.json_text_output", found == "(10) US 2022/333333 A1", found)
+
+    # Python PDF text loader reports structured availability/errors.
+    with tempfile.TemporaryDirectory() as tmp:
+        fake_libs = ("__definitely_missing_pdf_lib__",)
+        text_val, lib, detail, errors = _extract_pdf_python_any(
+            os.path.join(tmp, "none.pdf"), libs=fake_libs)
+        check("hidden.pdf_py_missing_honest",
+              text_val is None and lib is None and errors == [],
+              (text_val, lib, detail, errors))
+
+    # Python renderer fallback returns a structured result; when a renderer
+    # library is installed it must produce real non-empty page images.
+    with tempfile.TemporaryDirectory() as tmp:
+        pdf = os.path.join(tmp, "scan.pdf")
+        _write_image_only_pdf(pdf)
+        outdir = os.path.join(tmp, "pages")
+        os.makedirs(outdir)
+        images, engine, version, err = _render_pdf_python(pdf, outdir)
+        find_spec = __import__("importlib.util", fromlist=["find_spec"]).find_spec
+        available = any(find_spec(m) for m in ("fitz", "pypdfium2"))
+        if available:
+            check("hidden.py_render_images",
+                  len(images) >= 1 and all(os.path.getsize(i) > 0 for i in images),
+                  (images, engine, err))
+            check("hidden.py_render_basis",
+                  bool(engine) and "fitz" in (engine or "") or "pypdfium2" in (engine or ""),
+                  (engine, version))
+        else:
+            check("hidden.py_render_missing_honest", images == [] and bool(err),
+                  (images, err))
+
+
 def test_query_classification_and_routing():
     example_in = os.path.join(ROOT, "examples", "topic_query_input.json")
     with open(example_in, "r", encoding="utf-8") as handle:
@@ -1036,6 +1135,7 @@ def main(argv=None):
     test_declared_tool_ordering()
     test_declared_ocr_tool_preferred()
     test_declared_pdf_text_tool_recorded()
+    test_hidden_shape_multi_inid_and_cli_shapes()
     test_auto_ingest_nonstandard_key()
     test_auto_ingest_unlisted_scan()
     test_corpus_file_ingest()

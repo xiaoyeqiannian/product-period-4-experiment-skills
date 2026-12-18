@@ -31,7 +31,10 @@
   按 DOI/venue 识别论文，WO/EP 合并 OCR 边界**保留而非静默清洗**
   （`references/pdf_fax_extraction.md`、`references/tool_selection.md`；
   `scripts/common.py` 对数字体内的字母/日期杂质打 `possible_merged_ocr_boundary` 并保留
-  `boundary_context`）。不可读文件诚实置 null + uncertainty，绝不猜值。
+  `boundary_context`）。文件派生记录与内联语料若共享**规范号码核**（国家+年份+序号，容忍种类码
+  和保留的 OCR 残尾）或归一化 DOI，则合并为同一候选并补齐缺失字段、保留 `attached_file_evidence`，
+  不重复产出候选；二进制图片只走 OCR、不按文本解析，未列出的 preview/thumbnail 图片被跳过；
+  不可读文件诚实置 null，并把原因同时写入顶层与逐文件 uncertainty，绝不猜值。
 - **号码规范化**：公开号/申请号/授权号/优先权号分开，raw 恒保留、归一化键带规则与置信度
   （`references/field_map.json`、`scripts/common.py`）。
 - **同族归并**：只按显式来源链接、共享优先权或真实多优先权文档归并，关键词/主题命中永不并族

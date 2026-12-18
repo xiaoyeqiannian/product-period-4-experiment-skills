@@ -104,15 +104,22 @@ resolution, bounded files-root scan when no reference is listed, JSON/JSONL/CSV
 corpus parsing) before building the evidence matrix. Pass `--files-root` when
 the files live somewhere other than the input directory / `/input`.
 
+The evaluator installs this Skill at `/skills/weekly-skill`; invoke the script
+by its absolute path from any working directory (if the Skill lives elsewhere,
+use the directory containing this `SKILL.md` as the prefix):
+
 ```bash
 # single command: auto-ingest actual files -> evidence matrix + real previews
-python3 scripts/run_pipeline.py \
+python3 /skills/weekly-skill/scripts/run_pipeline.py \
     --input /input/case.json \
     --output /app/output/result.json \
     --csv /app/output/evidence_matrix.csv \
     --preview-dir /app/work/run/output \
     --files-root /input
 ```
+
+If `/skills/weekly-skill` is not present, `cd` into the Skill directory and run
+the same command with `python3 scripts/run_pipeline.py`.
 
 Two explicit stages remain available when a case needs partial work or an
 `ingested_case.json` artifact:
@@ -167,8 +174,14 @@ end-to-end example and `examples/minimal_output.json` for its actual output
    bibliographic zones (INID codes) to record fields, detect papers by
    DOI/venue metadata, and parse claims files into source-located claim versions
    (version, claim number and page/line locator). It retains (never silently
-   cleans) a WO/EP merged-OCR boundary. An unreadable file becomes an explicit
-   `null` + uncertainty, never a guessed value. Full playbook:
+   cleans) a WO/EP merged-OCR boundary. File-derived records that share a
+   canonical identifier core (country+year+serial, tolerant of kind code or a
+   retained OCR residue) or a normalized DOI with an inline corpus record are
+   merged into that one candidate, enriching missing fields and keeping the
+   attached-file evidence instead of duplicating the row; binary images are
+   routed to OCR (never read as plain text), unlisted preview/thumbnail images
+   are ignored, and every unreadable file becomes an explicit `null` plus
+   top-level and per-file uncertainty, never a guessed value. Full playbook:
    `references/pdf_fax_extraction.md`, `references/tool_selection.md` and
    `references/claim_versions.md`.
 3. **Normalize numbers.** Preserve the raw identifier and emit a separate

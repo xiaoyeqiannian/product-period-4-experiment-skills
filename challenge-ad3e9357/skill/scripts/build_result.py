@@ -620,6 +620,7 @@ def _ingest_provenance(payload):
         "file_record_count": fi.get("file_record_count"),
         "inline_record_count": fi.get("inline_record_count"),
         "inline_record_path": fi.get("inline_record_path"),
+        "merged_file_record_count": fi.get("merged_file_record_count", 0),
         "unreadable_file_count": fi.get("unreadable_file_count"),
         "unlisted_file_count": fi.get("unlisted_file_count", 0),
         "corpus_file_count": fi.get("corpus_file_count", 0),
@@ -737,6 +738,7 @@ def build_candidate(index, record, family_row, payload):
         "candidate_id": "C%04d" % (index + 1),
         "record_locator": "%s[%d]" % ("records", index),
         "identifiers": identifiers,
+        "attached_file_evidence": record.get("_attached_files") or [],
         "source": source,
         "query": query,
         "relevance": relevance,
@@ -892,6 +894,11 @@ def build_result(payload, measured_at=None):
         )
 
     uncertainty = sorted({u for c in candidates for u in c["uncertainty"]})
+    # Carry forward ingest-level uncertainty (e.g. an unreadable material file
+    # left null rather than guessed) so the top-level record states it too.
+    payload_uncertainty = payload.get("uncertainty") if isinstance(payload, dict) else None
+    if isinstance(payload_uncertainty, list):
+        uncertainty.extend(str(u) for u in payload_uncertainty if u)
     if case_id_state != "provided":
         uncertainty.append("case_id " + case_id_state)
     if not query_trace:
