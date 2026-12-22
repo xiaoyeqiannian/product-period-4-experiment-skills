@@ -1,0 +1,1 @@
+{"case_id":"R-03","materials":["manuscript.md","source-1.md"],"output_contract":["case_id","status","findings","coverage","uncertainty"],"contract_note":"受限契约：只允许这五个顶层字段，不允许多余字段。"}

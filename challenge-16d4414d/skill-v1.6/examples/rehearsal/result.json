@@ -1,0 +1,139 @@
+{
+  "case_id": "EX-REHEARSAL-001",
+  "status": "问题",
+  "findings": [
+    {
+      "id": "F-001",
+      "type": "统计解释不一致",
+      "severity": "critical",
+      "status": "已确认",
+      "claim_id": "C-001",
+      "location": {
+        "file": "manuscript.md",
+        "line": 39,
+        "section": "5. Conclusion",
+        "excerpt": "treatment clearly caused a significant improvement"
+      },
+      "basis": "Results 与 Table 1 报告主要结局为 22 vs 18、p = 0.41，差异无统计学意义；Conclusion 却称治疗“clearly caused a significant improvement”，把非显著结果写成明确的显著因果改善，与报告结果相反。",
+      "evidence": [
+        {
+          "locator": {
+            "file": "manuscript.md",
+            "line": 22,
+            "section": "3. Results",
+            "table": "Table 1",
+            "excerpt": "22 vs 18, p = 0.41"
+          },
+          "role": "table"
+        }
+      ],
+      "validation_notes": "该句位于作者自己的 Conclusion，不是假设、引文或他人观点；句中无“可能”等限定语，且摘要已如实写明无显著差异。",
+      "recommendation": "将第39行结论句改写为与报告结果一致的非显著、非因果表述，例如：'The treatment group did not differ significantly from control on the primary outcome (p = 0.41).'（针对 F-001）",
+      "revision_cost": "wording",
+      "confidence": "high"
+    },
+    {
+      "id": "F-002",
+      "type": "引用不支持",
+      "severity": "major",
+      "status": "已确认",
+      "claim_id": "C-002",
+      "location": {
+        "file": "manuscript.md",
+        "line": 12,
+        "section": "1. Introduction",
+        "excerpt": "Prior work reported that the intervention clearly improves the outcome [1]."
+      },
+      "basis": "正文称参考文献[1]报告该干预“clearly improves the outcome”，但随附 source-1.md 中[1]的摘要显示 300 人随机试验的主要结局无显著差异（p = 0.56），并结论不推荐常规使用；引用句与来源结论相反。",
+      "evidence": [
+        {
+          "locator": {
+            "file": "source-1.md",
+            "line": 5,
+            "section": "Summary",
+            "excerpt": "found no significant difference in the primary outcome"
+          },
+          "role": "citation"
+        }
+      ],
+      "validation_notes": "已核对随附 source-1.md 原文，排除将他人观点或假设误判为作者结论；该句是作者对[1]的转述。",
+      "recommendation": "改写第12行引用[1]的句子以匹配来源，例如：'Prior work [1] found no significant difference in the primary outcome (p = 0.56).'，并同步修改第34行“Prior work [1] reported a smaller effect.”的失配表述（针对 F-002）。",
+      "revision_cost": "citation/source",
+      "confidence": "high"
+    },
+    {
+      "id": "F-003",
+      "type": "证据不足",
+      "severity": "major",
+      "status": "已确认",
+      "claim_id": "C-003",
+      "location": {
+        "file": "manuscript.md",
+        "line": 33,
+        "section": "4. Discussion",
+        "excerpt": "These findings suggest the treatment may improve the outcome for all patients."
+      },
+      "basis": "讨论把仅 40 个样本、4 周随访的单一比较推广为对所有患者都可能改善结局；材料未提供年龄或基线严重度亚组分析、代表性抽样或外部验证结果，该全人群推广缺乏数据支持。",
+      "evidence": [
+        {
+          "locator": {
+            "file": "manuscript.md",
+            "line": 17,
+            "section": "2. Methods",
+            "excerpt": "We randomized 40 samples to treatment or control."
+          },
+          "role": "method"
+        }
+      ],
+      "validation_notes": "该句是作者自己的推广性推断，不是假设、引文或已披露局限；摘要与结果均未报告亚组或代表性分析。",
+      "recommendation": "将结论限定到本研究样本与随访期，例如改为：'In this 40-participant, four-week study, the treatment did not significantly change the primary outcome; effects in broader patient populations remain untested.'；若保留“all patients”的推广主张，需补充按年龄/基线严重度的亚组分析与交互检验并说明抽样代表性（针对 F-003）。",
+      "revision_cost": "additional analysis",
+      "confidence": "high"
+    }
+  ],
+  "coverage": [
+    {
+      "item": "事实一致性",
+      "state": "checked",
+      "reason": "已逐行核对摘要、方法、结果、讨论与结论中的数值和表述；结论“显著因果改善”与表1的 p = 0.41 冲突见 F-001。"
+    },
+    {
+      "item": "引用支持（随附来源[1]）",
+      "state": "checked",
+      "reason": "已将引言第12行及讨论第34行引用[1]的句子与 source-1.md 第5行比对，确认引用与来源不显著结论不符（F-002）。"
+    },
+    {
+      "item": "引用支持（参考文献[2]）",
+      "state": "待复核",
+      "reason": "任务说明与材料均未提供[2]全文，第13行“Prior work [2] motivated this hypothesis.”的引用支持无法核对，见 uncertainty。"
+    },
+    {
+      "item": "证据充分性",
+      "state": "checked",
+      "reason": "已核对主要结局证据与讨论推广主张；确认全人群推广缺乏亚组/代表性证据（F-003）；次要结局未报告已如实披露，未单列为缺陷。"
+    },
+    {
+      "item": "方法设计",
+      "state": "checked",
+      "reason": "已核对随机分组、40 个样本与 4 周随访的方法描述；方法可回答组间比较，未发现额外的方法—问题不匹配。"
+    },
+    {
+      "item": "统计解释",
+      "state": "checked",
+      "reason": "已核对事件计数、p = 0.41 与结论措辞；结论把非显著结果表述为显著因果改善（F-001）。"
+    },
+    {
+      "item": "推理链与跨章节一致性",
+      "state": "checked",
+      "reason": "已建立摘要—方法—结果—讨论—结论的对应关系；确认结论与结果方向矛盾（F-001）及讨论的全人群外推（F-003）。"
+    },
+    {
+      "item": "任务要求：仅使用随附材料并区分已确认/待复核",
+      "state": "checked",
+      "reason": "全部发现均基于随附 manuscript.md 与 source-1.md；已确认问题与参考文献[2]的待复核项已分别标注并写入 uncertainty。"
+    }
+  ],
+  "uncertainty": [
+    "参考文献[2]未提供全文（任务说明），引言第13行“Prior work [2] motivated this hypothesis.”的引用支持无法核对，标为待复核；需提供[2]全文或相关原文段落以核对。"
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "case_id": "",
+  "status": "partial",
+  "scope": {
+    "files": [],
+    "sections": [],
+    "limitations": []
+  },
+  "source_inventory": [],
+  "findings": [],
+  "claim_evidence_matrix": [],
+  "section_delivery_matrix": [],
+  "coverage": [
+    {"item": "事实一致性", "state": "未检查", "reason": "初始骨架：尚未检查"},
+    {"item": "引用支持", "state": "未检查", "reason": "初始骨架：尚未检查"},
+    {"item": "证据充分性", "state": "未检查", "reason": "初始骨架：尚未检查"},
+    {"item": "方法设计", "state": "未检查", "reason": "初始骨架：尚未检查"},
+    {"item": "统计解释", "state": "未检查", "reason": "初始骨架：尚未检查"},
+    {"item": "推理链与跨章节一致性", "state": "未检查", "reason": "初始骨架：尚未检查"}
+  ],
+  "uncertainty": [],
+  "change_log": []
+}

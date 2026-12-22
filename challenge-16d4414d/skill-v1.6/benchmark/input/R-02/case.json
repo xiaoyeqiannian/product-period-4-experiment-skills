@@ -1,0 +1,1 @@
+{"case_id":"R-02","materials":["manuscript.md","source-1.md","appendix.md"],"output_contract":["case_id","status","findings","coverage","uncertainty","scope"],"contract_note":"开放契约：允许追加 claim_evidence_matrix、section_delivery_matrix、source_inventory、change_log 等辅助字段。"}
